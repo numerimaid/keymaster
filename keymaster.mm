@@ -31,8 +31,8 @@ int main(int argc, char* argv[]) {
     return EXIT_FAILURE;
   }
 
-  std::shared_ptr<std::remove_pointer_t<CFStringRef>> password(
-      CFStringCreateWithCString(nullptr, buffer.data(), kCFStringEncodingUTF8),
+  std::shared_ptr<std::remove_pointer_t<CFDataRef>> password(
+      CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(buffer.data()), std::strlen(buffer.data())),
       &CFRelease);
 
   CFErrorRef error = nullptr;
