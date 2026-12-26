@@ -14,6 +14,8 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 #include <string>
@@ -39,6 +41,38 @@ cf_dictionary_t make_cf_dictionary() {
           &kCFTypeDictionaryKeyCallBacks,
           &kCFTypeDictionaryValueCallBacks));
 }
+
+std::optional<std::string> get_utf8_string(CFStringRef str) {
+  if (const char* ptr = CFStringGetCStringPtr(str, kCFStringEncodingUTF8)) {
+    return ptr;
+  }
+  CFIndex utf16_length = CFStringGetLength(str);
+  CFIndex max_size = CFStringGetMaximumSizeForEncoding(utf16_length, kCFStringEncodingUTF8);
+  if (max_size != kCFNotFound) {
+    std::vector<char> buffer(max_size + 1);
+    if (CFStringGetCString(str, buffer.data(), buffer.size(), kCFStringEncodingUTF8)) {
+      return buffer.data();
+    }
+  }
+  return std::nullopt;
+}
+
+class sec_error_category : public std::error_category {
+  const char* name() const noexcept override {
+    return "sec";
+  }
+
+  std::string message(int code) const override {
+    if (cf_string_t str = cf_string_t(SecCopyErrorMessageString(code, nullptr))) {
+      if (const std::optional<std::string> message = get_utf8_string(str.get())) {
+        return *message;
+      }
+    }
+    std::ostringstream out;
+    out << "sec error " << code;
+    return out.str();
+  }
+};
 
 template <class T>
 class scope_exit {
@@ -133,7 +167,7 @@ std::vector<T> read_secret(std::string_view prompt) {
   return secret;
 }
 
-int add(const cf_string_t& account, const cf_string_t& service) {
+void add(const cf_string_t& account, const cf_string_t& service) {
   std::vector<UInt8> buffer = read_secret<UInt8>("Secret: ");
 
   std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
@@ -148,8 +182,18 @@ int add(const cf_string_t& account, const cf_string_t& service) {
             &error));
   scope_exit release_error([&]{ if (error) CFRelease(error); });
   if (!access_control) {
-    std::cerr << "failed to SecAccessControlCreateWithFlags: " << CFErrorGetCode(error) << "\n";
-    return EXIT_FAILURE;
+    std::optional<std::string> message;
+    if (cf_string_t str = cf_string_t(CFErrorCopyDescription(error))) {
+      message = get_utf8_string(str.get());
+    }
+    std::ostringstream out;
+    out << "failed to SecAccessControlCreateWithFlags: ";
+    if (message) {
+      out << *message;
+    } else {
+      out << "cf error " << CFErrorGetCode(error);
+    }
+    throw std::runtime_error(out.str());
   }
 
   cf_dictionary_t query = make_cf_dictionary();
@@ -162,14 +206,11 @@ int add(const cf_string_t& account, const cf_string_t& service) {
 
   OSStatus status = SecItemAdd(query.get(), nullptr);
   if (status != errSecSuccess) {
-    std::cerr << "failed to SecItemAdd: " << status << "\n";
-    return EXIT_FAILURE;
+    throw std::system_error(status, sec_error_category(), "failed to SecItemAdd");
   }
-
-  return EXIT_SUCCESS;
 }
 
-int del(const cf_string_t& account, const cf_string_t& service) {
+void del(const cf_string_t& account, const cf_string_t& service) {
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
@@ -178,14 +219,11 @@ int del(const cf_string_t& account, const cf_string_t& service) {
 
   OSStatus status = SecItemDelete(query.get());
   if (status != errSecSuccess) {
-    std::cerr << "failed to SecItemDelete: " << status << "\n";
-    return EXIT_FAILURE;
+    throw std::system_error(status, sec_error_category(), "failed to SecItemDelete");
   }
-
-  return EXIT_SUCCESS;
 }
 
-int get(const cf_string_t& account, const cf_string_t& service) {
+void get(const cf_string_t& account, const cf_string_t& service) {
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
@@ -198,14 +236,12 @@ int get(const cf_string_t& account, const cf_string_t& service) {
   OSStatus status = SecItemCopyMatching(query.get(), &result);
   scope_exit release_result([&]{ if (result) CFRelease(result); });
   if (status != errSecSuccess || !result || CFGetTypeID(result) != CFDataGetTypeID()) {
-    std::cerr << "failed to SecItemCopyMatching: " << status << "\n";
-    return EXIT_FAILURE;
+    throw std::system_error(status, sec_error_category(), "failed to SecItemCopyMatching");
   }
 
   CFDataRef data = static_cast<CFDataRef>(result);
   const std::string_view secret(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
   std::cout << secret << std::flush;
-  return EXIT_SUCCESS;
 }
 
 void usage(std::string_view program) {
@@ -237,12 +273,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (command == "add") {
-      return add(account, service);
+      add(account, service);
     } else if (command == "del") {
-      return del(account, service);
-    } else {
-      return get(account, service);
+      del(account, service);
+    } else if (command == "get") {
+      get(account, service);
     }
+    return EXIT_SUCCESS;
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return EXIT_FAILURE;
