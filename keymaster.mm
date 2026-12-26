@@ -174,9 +174,9 @@ int add(const cf_string_t& account, const cf_string_t& service) {
 
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
-  CFDictionarySetValue(query.get(), kSecAttrAccessControl, access_control);
   CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
+  CFDictionarySetValue(query.get(), kSecAttrAccessControl, access_control);
   CFDictionarySetValue(query.get(), kSecValueData, secret.get());
 
   OSStatus status = SecItemAdd(query.get(), nullptr);
@@ -191,6 +191,7 @@ int add(const cf_string_t& account, const cf_string_t& service) {
 int del(const cf_string_t& account, const cf_string_t& service) {
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
+  CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
   CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
 
@@ -206,6 +207,7 @@ int del(const cf_string_t& account, const cf_string_t& service) {
 int get(const cf_string_t& account, const cf_string_t& service) {
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
+  CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
   CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
   CFDictionarySetValue(query.get(), kSecMatchLimit, kSecMatchLimitOne);
@@ -248,12 +250,12 @@ int main(int argc, char* argv[]) {
       return del(account, service);
     } else if (command == "get") {
       return get(account, service);
-    } else if (command == "-h" || command == "--help" || command == "help") {
+    } else if (command == "help") {
       usage(argv[0]);
       return EXIT_SUCCESS;
     }
 
-    std::cerr << "unknown command " << command;
+    std::cerr << "unknown command " << command << "\n";
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
   }
