@@ -11,7 +11,7 @@
 #include <cerrno>
 #include <cstdlib>
 
-#include <array>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -21,7 +21,18 @@
 #include <utility>
 #include <vector>
 
-using cfstring_t = std::shared_ptr<std::remove_pointer_t<CFStringRef>>;
+using cf_string_t = std::shared_ptr<std::remove_pointer_t<CFStringRef>>;
+using cf_dictionary_t = std::shared_ptr<std::remove_pointer_t<CFMutableDictionaryRef>>;
+
+cf_dictionary_t make_cf_dictionary() {
+  return cf_dictionary_t(
+      CFDictionaryCreateMutable(
+          nullptr,
+          0,
+          &kCFTypeDictionaryKeyCallBacks,
+          &kCFTypeDictionaryValueCallBacks),
+      &CFRelease);
+}
 
 template <class T>
 class scope_exit {
@@ -143,10 +154,10 @@ std::vector<T> read_secret(const std::string_view& prompt) {
   return secret;
 }
 
-int add(const cfstring_t& account, const cfstring_t& service) {
+int add(const cf_string_t& account, const cf_string_t& service) {
   std::vector<UInt8> buffer = read_secret<UInt8>("Secret: ");
 
-  std::shared_ptr<std::remove_pointer_t<CFDataRef>> password(
+  std::shared_ptr<std::remove_pointer_t<CFDataRef>> secret(
       CFDataCreate(nullptr, buffer.data(), buffer.size()),
       &CFRelease);
 
@@ -161,19 +172,12 @@ int add(const cfstring_t& account, const cfstring_t& service) {
     return EXIT_FAILURE;
   }
 
-  std::shared_ptr<std::remove_pointer_t<CFMutableDictionaryRef>> query(
-      CFDictionaryCreateMutable(
-          nullptr,
-          0,
-          &kCFTypeDictionaryKeyCallBacks,
-          &kCFTypeDictionaryValueCallBacks),
-      &CFRelease);
-
+  cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecAttrAccessControl, access_control);
   CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
-  CFDictionarySetValue(query.get(), kSecValueData, password.get());
+  CFDictionarySetValue(query.get(), kSecValueData, secret.get());
 
   OSStatus status = SecItemAdd(query.get(), nullptr);
   if (status != errSecSuccess) {
@@ -184,15 +188,23 @@ int add(const cfstring_t& account, const cfstring_t& service) {
   return EXIT_SUCCESS;
 }
 
-int get(const cfstring_t& account, const cfstring_t& service) {
-  std::shared_ptr<std::remove_pointer_t<CFMutableDictionaryRef>> query(
-      CFDictionaryCreateMutable(
-          nullptr,
-          0,
-          &kCFTypeDictionaryKeyCallBacks,
-          &kCFTypeDictionaryValueCallBacks),
-      &CFRelease);
+int del(const cf_string_t& account, const cf_string_t& service) {
+  cf_dictionary_t query = make_cf_dictionary();
+  CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
+  CFDictionarySetValue(query.get(), kSecAttrService, service.get());
+  CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
 
+  OSStatus status = SecItemDelete(query.get());
+  if (status != errSecSuccess) {
+    std::cerr << "failed to SecItemDelete: " << status << "\n";
+    return EXIT_FAILURE;
+  }
+
+  return EXIT_SUCCESS;
+}
+
+int get(const cf_string_t& account, const cf_string_t& service) {
+  cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
   CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
@@ -206,30 +218,8 @@ int get(const cfstring_t& account, const cfstring_t& service) {
   }
 
   CFDataRef data = static_cast<CFDataRef>(result);
-  std::string_view password(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
-  std::cout << password << std::flush;
-  return EXIT_SUCCESS;
-}
-
-int del(const cfstring_t& account, const cfstring_t& service) {
-  std::shared_ptr<std::remove_pointer_t<CFMutableDictionaryRef>> query(
-      CFDictionaryCreateMutable(
-          nullptr,
-          0,
-          &kCFTypeDictionaryKeyCallBacks,
-          &kCFTypeDictionaryValueCallBacks),
-      &CFRelease);
-
-  CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
-  CFDictionarySetValue(query.get(), kSecAttrService, service.get());
-  CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
-
-  OSStatus status = SecItemDelete(query.get());
-  if (status != errSecSuccess) {
-    std::cerr << "failed to SecItemDelete: " << status << "\n";
-    return EXIT_FAILURE;
-  }
-
+  std::string_view secret(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
+  std::cout << secret << std::flush;
   return EXIT_SUCCESS;
 }
 
@@ -245,25 +235,25 @@ int main(int argc, char* argv[]) {
 
   try {
     const std::string_view command(argv[1]);
-    cfstring_t account(
+    cf_string_t account(
         CFStringCreateWithCString(nullptr, argv[2], kCFStringEncodingUTF8),
         &CFRelease);
-    cfstring_t service(
+    cf_string_t service(
         CFStringCreateWithCString(nullptr, argv[3], kCFStringEncodingUTF8),
         &CFRelease);
 
     if (command == "add") {
-      add(account, service);
+      return add(account, service);
     } else if (command == "del") {
-      del(account, service);
+      return del(account, service);
     } else if (command == "get") {
-      get(account, service);
+      return get(account, service);
     } else if (command == "-h" || command == "--help" || command == "help") {
       usage(argv[0]);
-    } else {
-      throw std::runtime_error(std::string("unknown command ") += command);
+      return EXIT_SUCCESS;
     }
-    return EXIT_SUCCESS;
+
+    std::cerr << "unknown command " << command;
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
   }
