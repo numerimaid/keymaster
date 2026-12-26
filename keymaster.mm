@@ -4,6 +4,8 @@
 
 #include <Security/Security.h>
 
+#include <readpassphrase.h>
+
 #include <fcntl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -163,11 +165,16 @@ int add(const std::vector<const char*> args) {
       CFStringCreateWithCString(nullptr, args.at(1), kCFStringEncodingUTF8),
       &CFRelease);
 
-  std::vector<UInt8> buffer;
-  try {
-    read_secret("Secret: ", buffer);
-  } catch (const std::exception& e) {
-    std::cerr << e.what() << "\n";
+  // std::vector<UInt8> buffer;
+  // try {
+  //   read_secret("Secret: ", buffer);
+  // } catch (const std::exception& e) {
+  //   std::cerr << e.what() << "\n";
+  //   return EXIT_FAILURE;
+  // }
+  std::vector<UInt8> buffer(16);
+  if (!readpassphrase("Secret: ", reinterpret_cast<char*>(buffer.data()), buffer.size(), RPP_ECHO_OFF)) {
+    std::cerr << "failed to readpassphrase: " << errno << "\n";
     return EXIT_FAILURE;
   }
 
