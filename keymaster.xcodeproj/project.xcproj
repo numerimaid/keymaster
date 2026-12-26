@@ -18,7 +18,6 @@
       "name": "Frameworks",
       "children": [
         { "path": "<SDK>/System/Library/Frameworks/Security.framework", "target-membership": [ "keymaster/frameworks" ] },
-        { "path": "<DEVELOPER>/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS27.3.sdk/System/Library/Frameworks/Security.framework" },
       ],
     }, {
       "kind": "group",
