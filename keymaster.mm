@@ -93,15 +93,12 @@ private:
   scope_exit& operator=(const scope_exit&) = delete;
 };
 
-template <class T>
-std::vector<T> read_secret(std::string_view prompt) {
+std::size_t read_secret(std::string_view prompt, UInt8* data, std::size_t size) {
   int fd = open("/dev/tty", O_RDWR | O_CLOEXEC);
   if (fd == -1) {
     throw std::system_error(errno, std::system_category(), "failed to open");
   }
   scope_exit close_fd([&]{ close(fd); });
-
-  std::vector<T> secret;
 
   {
     struct termios save = {};
@@ -128,8 +125,9 @@ std::vector<T> read_secret(std::string_view prompt) {
       break;
     }
 
-    char c = 0;
-    while (true) {
+    std::size_t n = 0;
+    while (n < size) {
+      char c = 0;
       const ssize_t result = read(fd, &c, 1);
       if (result == -1) {
         if (errno == EINTR) {
@@ -143,13 +141,15 @@ std::vector<T> read_secret(std::string_view prompt) {
       if (c == '\n' || c == '\r') {
         break;
       } else if (c == '\b' || c == 127) {
-        if (!secret.empty()) {
-          secret.pop_back();
+        if (n > 0) {
+          --n;
         }
       } else {
-        secret.push_back(c);
+        data[n++] = c;
       }
     }
+
+    return n;
   }
 
   while (true) {
@@ -161,15 +161,14 @@ std::vector<T> read_secret(std::string_view prompt) {
     }
     break;
   }
-
-  return secret;
 }
 
 void add(const cf_string_t& account, const cf_string_t& service) {
-  std::vector<UInt8> buffer = read_secret<UInt8>("Secret: ");
+  std::vector<UInt8> buffer(1024);
+  std::size_t size = read_secret("Secret: ", buffer.data(), buffer.size());
 
   std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
-      CFDataCreate(nullptr, buffer.data(), buffer.size()));
+      CFDataCreate(nullptr, buffer.data(), size));
 
   CFErrorRef error = nullptr;
   std::unique_ptr<std::remove_pointer_t<SecAccessControlRef>, cf_deleter> access_control(
