@@ -15,6 +15,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <string>
 #include <system_error>
 #include <type_traits>
@@ -59,7 +60,7 @@ private:
 };
 
 template <class T>
-std::vector<T> read_secret(const std::string_view& prompt) {
+std::vector<T> read_secret(std::string_view prompt) {
   if (!isatty(STDIN_FILENO)) {
     throw std::runtime_error("standard input is not a tty");
   }
@@ -202,12 +203,12 @@ int get(const cf_string_t& account, const cf_string_t& service) {
   }
 
   CFDataRef data = static_cast<CFDataRef>(result);
-  std::string_view secret(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
+  const std::string_view secret(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
   std::cout << secret << std::flush;
   return EXIT_SUCCESS;
 }
 
-void usage(const std::string_view& program) {
+void usage(std::string_view program) {
   std::cerr << "usage: " << program << " add|del|get account service\n";
 }
 
@@ -223,7 +224,6 @@ int main(int argc, char* argv[]) {
       usage(argv[0]);
       return EXIT_SUCCESS;
     }
-
     if (argc < 4 || (command != "add" && command != "del" && command != "get")) {
       usage(argv[0]);
       return EXIT_FAILURE;
