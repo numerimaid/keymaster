@@ -1,3 +1,4 @@
+#include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
 
 #include <fcntl.h>
@@ -5,6 +6,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <csignal>
 #include <cstdlib>
 
 #include <exception>
@@ -89,82 +91,111 @@ private:
   scope_exit& operator=(const scope_exit&) = delete;
 };
 
-std::size_t read_secret(std::string_view prompt, UInt8* data, std::size_t size) {
-  int fd = open("/dev/tty", O_RDWR | O_CLOEXEC);
-  if (fd == -1) {
+std::array<UInt8, 1024> secret_buffer;
+int tty_fd = -1;
+struct termios term_saver = {};
+
+static constexpr char die_message[] = "caught signal\n";
+static constexpr std::size_t die_message_length = std::char_traits<char>::length(die_message);
+
+extern "C" void die_handler(int) {
+  tcsetattr(tty_fd, TCSAFLUSH, &term_saver);
+  write(tty_fd, "\n", 1);
+  write(STDOUT_FILENO, die_message, die_message_length);
+  memset(secret_buffer.data(), 0, secret_buffer.size());
+  _exit(EXIT_FAILURE);
+}
+
+std::ptrdiff_t read_secret(std::string_view prompt) {
+  tty_fd = open("/dev/tty", O_RDWR | O_CLOEXEC);
+  if (tty_fd == -1) {
     throw std::system_error(errno, std::system_category(), "failed to open");
   }
-  scope_exit close_fd([&]{ close(fd); });
+
+  scope_exit close_tty([&]{
+    close(tty_fd);
+    tty_fd = -1;
+  });
+
+  if (tcgetattr(tty_fd, &term_saver) == -1) {
+    throw std::system_error(errno, std::system_category(), "failed to tcgetattr");
+  }
+
+  auto p = secret_buffer.begin();
 
   {
-    struct termios save = {};
-    if (tcgetattr(fd, &save) == -1) {
-      throw std::system_error(errno, std::system_category(), "failed to tcgetattr");
+    static constexpr int signals_to_handle[] = {
+      SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGALRM, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU,
+    };
+
+    for (const int sig : signals_to_handle) {
+      struct sigaction sa = {};
+      sigemptyset(&sa.sa_mask);
+      sa.sa_handler = die_handler;
+      sa.sa_flags = SA_NODEFER | SA_RESETHAND | SA_RESTART;
+      if (sigaction(sig, &sa, nullptr) == -1) {
+        throw std::system_error(errno, std::system_category(), "failed to sigaction");
+      }
     }
 
-    struct termios term = save;
+    scope_exit uninstall_signal_handlers([&]{
+      for (const int sig : signals_to_handle) {
+        struct sigaction sa = {};
+        sigemptyset(&sa.sa_mask);
+        sa.sa_handler = SIG_DFL;
+        sigaction(sig, &sa, nullptr);
+      }
+    });
+
+    struct termios term = term_saver;
     term.c_lflag &= ~(ECHO | ECHONL | ICANON);
     term.c_cc[VMIN] = 1;
     term.c_cc[VTIME] = 0;
-    if (tcsetattr(fd, TCSAFLUSH, &term) == -1) {
+    if (tcsetattr(tty_fd, TCSAFLUSH, &term) == -1) {
       throw std::system_error(errno, std::system_category(), "failed to tcsetattr");
     }
-    scope_exit restore_terminal([&]{ tcsetattr(fd, TCSAFLUSH, &save); });
+    scope_exit restore_terminal([&]{ tcsetattr(tty_fd, TCSAFLUSH, &term_saver); });
 
-    while (true) {
-      if (write(fd, prompt.data(), prompt.size()) == -1) {
-        if (errno == EINTR) {
-          continue;
-        }
-        throw std::system_error(errno, std::system_category(), "failed to write");
-      }
-      break;
+    if (write(tty_fd, prompt.data(), prompt.size()) == -1) {
+      throw std::system_error(errno, std::system_category(), "failed to write");
     }
 
-    std::size_t n = 0;
-    while (n < size) {
+    while (p != secret_buffer.end()) {
       char c = 0;
-      const ssize_t result = read(fd, &c, 1);
+      const ssize_t result = read(tty_fd, &c, 1);
       if (result == -1) {
-        if (errno == EINTR) {
-          continue;
-        }
         throw std::system_error(errno, std::system_category(), "failed to read");
       } else if (result == 0) {
-        break;
+        throw std::runtime_error("unexpected eof");
       }
 
       if (c == '\n' || c == '\r') {
         break;
       } else if (c == '\b' || c == 127) {
-        if (n > 0) {
-          --n;
+        while (p != secret_buffer.begin()) {
+          const UInt8 b = *--p;
+          if (b < 0x80 || 0xBF < b) {
+            break;
+          }
         }
       } else {
-        data[n++] = c;
+        *p++ = c;
       }
     }
-
-    return n;
   }
 
-  while (true) {
-    if (write(fd, "\n", 1) == -1) {
-      if (errno == EINTR) {
-        continue;
-      }
-      throw std::system_error(errno, std::system_category(), "failed to write");
-    }
-    break;
+  if (write(tty_fd, "\n", 1) == -1) {
+    throw std::system_error(errno, std::system_category(), "failed to write");
   }
+
+  return p - secret_buffer.begin();
 }
 
 void add(const cf_string_t& account, const cf_string_t& service) {
-  std::array<UInt8, 1024> buffer;
-  std::size_t size = read_secret("Secret: ", buffer.data(), buffer.size());
+  std::ptrdiff_t size = read_secret("Secret: ");
 
   std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
-      CFDataCreate(nullptr, buffer.data(), size));
+      CFDataCreate(nullptr, secret_buffer.data(), size));
 
   CFErrorRef error = nullptr;
   std::unique_ptr<std::remove_pointer_t<SecAccessControlRef>, cf_deleter> access_control(
