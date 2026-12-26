@@ -27,8 +27,8 @@ struct cf_deleter {
   }
 };
 
-using cf_string_t = std::shared_ptr<std::remove_pointer_t<CFStringRef>>;
-using cf_dictionary_t = std::shared_ptr<std::remove_pointer_t<CFMutableDictionaryRef>>;
+using cf_string_t = std::unique_ptr<std::remove_pointer_t<CFStringRef>, cf_deleter>;
+using cf_dictionary_t = std::unique_ptr<std::remove_pointer_t<CFMutableDictionaryRef>, cf_deleter>;
 
 cf_dictionary_t make_cf_dictionary() {
   return cf_dictionary_t(
@@ -36,8 +36,7 @@ cf_dictionary_t make_cf_dictionary() {
           nullptr,
           0,
           &kCFTypeDictionaryKeyCallBacks,
-          &kCFTypeDictionaryValueCallBacks),
-      &CFRelease);
+          &kCFTypeDictionaryValueCallBacks));
 }
 
 template <class T>
@@ -163,9 +162,8 @@ std::vector<T> read_secret(const std::string_view& prompt) {
 int add(const cf_string_t& account, const cf_string_t& service) {
   std::vector<UInt8> buffer = read_secret<UInt8>("Secret: ");
 
-  std::shared_ptr<std::remove_pointer_t<CFDataRef>> secret(
-      CFDataCreate(nullptr, buffer.data(), buffer.size()),
-      &CFRelease);
+  std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
+      CFDataCreate(nullptr, buffer.data(), buffer.size()));
 
   CFErrorRef error = nullptr;
   std::unique_ptr<std::remove_pointer_t<SecAccessControlRef>, cf_deleter> access_control(
@@ -258,12 +256,12 @@ int main(int argc, char* argv[]) {
       return EXIT_FAILURE;
     }
 
-    cf_string_t account(
-        CFStringCreateWithCString(nullptr, argv[2], kCFStringEncodingUTF8),
-        &CFRelease);
-    cf_string_t service(
-        CFStringCreateWithCString(nullptr, argv[3], kCFStringEncodingUTF8),
-        &CFRelease);
+    cf_string_t account(CFStringCreateWithCString(nullptr, argv[2], kCFStringEncodingUTF8));
+    cf_string_t service(CFStringCreateWithCString(nullptr, argv[3], kCFStringEncodingUTF8));
+    if (!account || !service) {
+      std::cerr << "failed to CFStringCreateWithCString\n";
+      return EXIT_FAILURE;
+    }
 
     if (command == "add") {
       return add(account, service);
