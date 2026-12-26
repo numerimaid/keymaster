@@ -4,13 +4,156 @@
 
 #include <Security/Security.h>
 
+#include <fcntl.h>
+#include <termios.h>
+#include <unistd.h>
+
+#include <cerrno>
 #include <cstdlib>
+
 #include <array>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <type_traits>
+#include <utility>
 #include <vector>
+
+template <class T>
+class scope_exit {
+public:
+  explicit scope_exit(T&& function)
+    : execute_(true), function_(std::forward<T>(function)) {}
+
+  scope_exit(scope_exit&& that)
+    : execute_(that.execute_), function_(std::move(that.function_)) {
+    that.release();
+  }
+
+  ~scope_exit() {
+    try {
+      if (execute_) {
+        function_();
+      }
+    } catch (...) {}
+  }
+
+  void release() {
+    execute_ = false;
+  }
+
+private:
+  bool execute_;
+  T function_;
+
+  scope_exit(const scope_exit&) = delete;
+  scope_exit& operator=(const scope_exit&) = delete;
+};
+
+template <class T>
+scope_exit<std::decay_t<T>> make_scope_exit(T&& function) {
+  return scope_exit<std::decay_t<T>>(std::forward<T>(function));
+}
+
+#define PP_CAT_IMPL(x, y) x ## y
+#define PP_CAT(x, y) PP_CAT_IMPL(x, y)
+
+#define AUTO_SCOPE_EXIT(function) \
+  const auto PP_CAT(auto_acope_exit_, __LINE__) = make_scope_exit(function) \
+/**/
+
+class file_descriptor {
+public:
+  explicit file_descriptor(int fd = -1) : fd_(fd) {}
+  file_descriptor(const file_descriptor&) = delete;
+  file_descriptor& operator=(const file_descriptor&) = delete;
+
+  ~file_descriptor() {
+    if (fd_ != -1) {
+      close(fd_);
+    }
+  }
+
+  int get() const {
+    return fd_;
+  }
+
+private:
+  int fd_;
+};
+
+template <class T>
+void read_secret(const std::string_view& prompt, std::vector<T>& secret) {
+  if (!isatty(STDIN_FILENO)) {
+    throw std::runtime_error("standard input is not a tty");
+  }
+
+  int fd = open("/dev/tty", O_RDWR | O_CLOEXEC);
+  if (fd == -1) {
+    throw std::system_error(errno, std::system_category(), "failed to open");
+  }
+  AUTO_SCOPE_EXIT([&]{ close(fd); });
+
+  struct termios save = {};
+  if (tcgetattr(fd, &save) == -1) {
+    throw std::system_error(errno, std::system_category(), "failed to tcgetattr");
+  }
+
+  struct termios term = save;
+  term.c_lflag &= ~ECHO;
+  if (tcsetattr(fd, TCSAFLUSH, &term) == -1) {
+    throw std::system_error(errno, std::system_category(), "failed to tcsetattr");
+  }
+
+  {
+    AUTO_SCOPE_EXIT([&]{ tcsetattr(fd, TCSAFLUSH, &save); });
+
+    while (true) {
+      if (write(fd, prompt.data(), prompt.size()) == -1) {
+        if (errno == EINTR) {
+          continue;
+        }
+        throw std::system_error(errno, std::system_category(), "failed to write");
+      }
+      break;
+    }
+
+    char c = 0;
+    while (true) {
+      const ssize_t result = read(fd, &c, 1);
+      if (result == -1) {
+        if (errno == EINTR) {
+          continue;
+        }
+        throw std::system_error(errno, std::system_category(), "failed to read");
+      } else if (result == 0) {
+        break;
+      }
+
+      if (c == '\n' || c == '\r') {
+        break;
+      } else if (c == '\b' || c == 127) {
+        if (!secret.empty()) {
+          secret.pop_back();
+        }
+      } else {
+        secret.push_back(c);
+      }
+    }
+  }
+
+  while (true) {
+    if (write(fd, "\n", 1) == -1) {
+      if (errno == EINTR) {
+        continue;
+      }
+      throw std::system_error(errno, std::system_category(), "failed to write");
+    }
+    break;
+  }
+}
 
 int add(const std::vector<const char*> args) {
   std::shared_ptr<std::remove_pointer_t<CFStringRef>> account(
@@ -20,8 +163,16 @@ int add(const std::vector<const char*> args) {
       CFStringCreateWithCString(nullptr, args.at(1), kCFStringEncodingUTF8),
       &CFRelease);
 
+  std::vector<UInt8> buffer;
+  try {
+    read_secret("Secret: ", buffer);
+  } catch (const std::exception& e) {
+    std::cerr << e.what() << "\n";
+    return EXIT_FAILURE;
+  }
+
   std::shared_ptr<std::remove_pointer_t<CFDataRef>> password(
-      CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(args.at(2)), std::strlen(args.at(2))),
+      CFDataCreate(nullptr, buffer.data(), buffer.size()),
       &CFRelease);
 
   CFErrorRef error = nullptr;
