@@ -4,8 +4,6 @@
 
 #include <Security/Security.h>
 
-#include <readpassphrase.h>
-
 #include <fcntl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -23,14 +21,18 @@
 #include <utility>
 #include <vector>
 
+using cfstring_t = std::shared_ptr<std::remove_pointer_t<CFStringRef>>;
+
 template <class T>
 class scope_exit {
 public:
   explicit scope_exit(T&& function)
-    : execute_(true), function_(std::forward<T>(function)) {}
+    : execute_(true),
+      function_(std::forward<T>(function)) {}
 
   scope_exit(scope_exit&& that)
-    : execute_(that.execute_), function_(std::move(that.function_)) {
+    : execute_(that.execute_),
+    function_(std::move(that.function_)) {
     that.release();
   }
 
@@ -66,28 +68,8 @@ scope_exit<std::decay_t<T>> make_scope_exit(T&& function) {
   const auto PP_CAT(auto_acope_exit_, __LINE__) = make_scope_exit(function) \
 /**/
 
-class file_descriptor {
-public:
-  explicit file_descriptor(int fd = -1) : fd_(fd) {}
-  file_descriptor(const file_descriptor&) = delete;
-  file_descriptor& operator=(const file_descriptor&) = delete;
-
-  ~file_descriptor() {
-    if (fd_ != -1) {
-      close(fd_);
-    }
-  }
-
-  int get() const {
-    return fd_;
-  }
-
-private:
-  int fd_;
-};
-
 template <class T>
-void read_secret(const std::string_view& prompt, std::vector<T>& secret) {
+std::vector<T> read_secret(const std::string_view& prompt) {
   if (!isatty(STDIN_FILENO)) {
     throw std::runtime_error("standard input is not a tty");
   }
@@ -98,18 +80,20 @@ void read_secret(const std::string_view& prompt, std::vector<T>& secret) {
   }
   AUTO_SCOPE_EXIT([&]{ close(fd); });
 
-  struct termios save = {};
-  if (tcgetattr(fd, &save) == -1) {
-    throw std::system_error(errno, std::system_category(), "failed to tcgetattr");
-  }
-
-  struct termios term = save;
-  term.c_lflag &= ~ECHO;
-  if (tcsetattr(fd, TCSAFLUSH, &term) == -1) {
-    throw std::system_error(errno, std::system_category(), "failed to tcsetattr");
-  }
+  std::vector<T> secret;
 
   {
+    struct termios save = {};
+    if (tcgetattr(fd, &save) == -1) {
+      throw std::system_error(errno, std::system_category(), "failed to tcgetattr");
+    }
+
+    struct termios term = save;
+    term.c_lflag &= ~ECHO;
+    if (tcsetattr(fd, TCSAFLUSH, &term) == -1) {
+      throw std::system_error(errno, std::system_category(), "failed to tcsetattr");
+    }
+
     AUTO_SCOPE_EXIT([&]{ tcsetattr(fd, TCSAFLUSH, &save); });
 
     while (true) {
@@ -155,28 +139,12 @@ void read_secret(const std::string_view& prompt, std::vector<T>& secret) {
     }
     break;
   }
+
+  return secret;
 }
 
-int add(const std::vector<const char*> args) {
-  std::shared_ptr<std::remove_pointer_t<CFStringRef>> account(
-      CFStringCreateWithCString(nullptr, args.at(0), kCFStringEncodingUTF8),
-      &CFRelease);
-  std::shared_ptr<std::remove_pointer_t<CFStringRef>> service(
-      CFStringCreateWithCString(nullptr, args.at(1), kCFStringEncodingUTF8),
-      &CFRelease);
-
-  // std::vector<UInt8> buffer;
-  // try {
-  //   read_secret("Secret: ", buffer);
-  // } catch (const std::exception& e) {
-  //   std::cerr << e.what() << "\n";
-  //   return EXIT_FAILURE;
-  // }
-  std::vector<UInt8> buffer(16);
-  if (!readpassphrase("Secret: ", reinterpret_cast<char*>(buffer.data()), buffer.size(), RPP_ECHO_OFF)) {
-    std::cerr << "failed to readpassphrase: " << errno << "\n";
-    return EXIT_FAILURE;
-  }
+int add(const cfstring_t& account, const cfstring_t& service) {
+  std::vector<UInt8> buffer = read_secret<UInt8>("Secret: ");
 
   std::shared_ptr<std::remove_pointer_t<CFDataRef>> password(
       CFDataCreate(nullptr, buffer.data(), buffer.size()),
@@ -216,14 +184,7 @@ int add(const std::vector<const char*> args) {
   return EXIT_SUCCESS;
 }
 
-int get(const std::vector<const char*>& args) {
-  std::shared_ptr<std::remove_pointer_t<CFStringRef>> account(
-      CFStringCreateWithCString(nullptr, args.at(0), kCFStringEncodingUTF8),
-      &CFRelease);
-  std::shared_ptr<std::remove_pointer_t<CFStringRef>> service(
-      CFStringCreateWithCString(nullptr, args.at(1), kCFStringEncodingUTF8),
-      &CFRelease);
-
+int get(const cfstring_t& account, const cfstring_t& service) {
   std::shared_ptr<std::remove_pointer_t<CFMutableDictionaryRef>> query(
       CFDictionaryCreateMutable(
           nullptr,
@@ -250,14 +211,7 @@ int get(const std::vector<const char*>& args) {
   return EXIT_SUCCESS;
 }
 
-int del(const std::vector<const char*>& args) {
-  std::shared_ptr<std::remove_pointer_t<CFStringRef>> account(
-      CFStringCreateWithCString(nullptr, args.at(0), kCFStringEncodingUTF8),
-      &CFRelease);
-  std::shared_ptr<std::remove_pointer_t<CFStringRef>> service(
-      CFStringCreateWithCString(nullptr, args.at(1), kCFStringEncodingUTF8),
-      &CFRelease);
-
+int del(const cfstring_t& account, const cfstring_t& service) {
   std::shared_ptr<std::remove_pointer_t<CFMutableDictionaryRef>> query(
       CFDictionaryCreateMutable(
           nullptr,
@@ -279,20 +233,39 @@ int del(const std::vector<const char*>& args) {
   return EXIT_SUCCESS;
 }
 
+void usage(const std::string_view& program) {
+  std::cerr << "usage: " << program << " add|del|get account service\n";
+}
+
 int main(int argc, char* argv[]) {
-  if (argc < 2) {
-    std::cerr << "usage: " << argv[0] << " command args...\n";
+  if (argc < 3) {
+    usage(argv[0]);
     return EXIT_FAILURE;
   }
-  const std::string_view command(argv[1]);
-  std::vector<const char*> args(argv + 2, argv + argc);
-  if (command == "add") {
-    add(args);
-  } else if (command == "del") {
-    del(args);
-  } else if (command == "get") {
-    get(args);
-  }
 
+  try {
+    const std::string_view command(argv[1]);
+    cfstring_t account(
+        CFStringCreateWithCString(nullptr, argv[2], kCFStringEncodingUTF8),
+        &CFRelease);
+    cfstring_t service(
+        CFStringCreateWithCString(nullptr, argv[3], kCFStringEncodingUTF8),
+        &CFRelease);
+
+    if (command == "add") {
+      add(account, service);
+    } else if (command == "del") {
+      del(account, service);
+    } else if (command == "get") {
+      get(account, service);
+    } else if (command == "-h" || command == "--help" || command == "help") {
+      usage(argv[0]);
+    } else {
+      throw std::runtime_error(std::string("unknown command ") += command);
+    }
+    return EXIT_SUCCESS;
+  } catch (const std::exception& e) {
+    std::cerr << e.what() << "\n";
+  }
   return EXIT_FAILURE;
 }
