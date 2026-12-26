@@ -95,10 +95,6 @@ private:
 
 template <class T>
 std::vector<T> read_secret(std::string_view prompt) {
-  if (!isatty(STDIN_FILENO)) {
-    throw std::runtime_error("standard input is not a tty");
-  }
-
   int fd = open("/dev/tty", O_RDWR | O_CLOEXEC);
   if (fd == -1) {
     throw std::system_error(errno, std::system_category(), "failed to open");
@@ -114,7 +110,9 @@ std::vector<T> read_secret(std::string_view prompt) {
     }
 
     struct termios term = save;
-    term.c_lflag &= ~ECHO;
+    term.c_lflag &= ~(ECHO | ECHONL | ICANON);
+    term.c_cc[VMIN] = 1;
+    term.c_cc[VTIME] = 0;
     if (tcsetattr(fd, TCSAFLUSH, &term) == -1) {
       throw std::system_error(errno, std::system_category(), "failed to tcsetattr");
     }
