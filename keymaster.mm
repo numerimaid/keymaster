@@ -164,7 +164,7 @@ std::size_t read_secret(std::string_view prompt, UInt8* data, std::size_t size) 
 }
 
 void add(const cf_string_t& account, const cf_string_t& service) {
-  std::vector<UInt8> buffer(1024);
+  std::array<UInt8, 1024> buffer;
   std::size_t size = read_secret("Secret: ", buffer.data(), buffer.size());
 
   std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
