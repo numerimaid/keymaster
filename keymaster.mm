@@ -268,8 +268,7 @@ int main(int argc, char* argv[]) {
     cf_string_t account(CFStringCreateWithCString(nullptr, argv[2], kCFStringEncodingUTF8));
     cf_string_t service(CFStringCreateWithCString(nullptr, argv[3], kCFStringEncodingUTF8));
     if (!account || !service) {
-      std::cerr << "failed to CFStringCreateWithCString\n";
-      return EXIT_FAILURE;
+      throw std::runtime_error("failed to CFStringCreateWithCString");
     }
 
     if (command == "add") {
@@ -282,6 +281,8 @@ int main(int argc, char* argv[]) {
     return EXIT_SUCCESS;
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
-    return EXIT_FAILURE;
+  } catch (...) {
+    std::cerr << "caught unknown exception\n";
   }
+  return EXIT_FAILURE;
 }
