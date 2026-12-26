@@ -1,7 +1,3 @@
-#if !__has_feature(objc_arc)
-#error should be compiled with -fobjc-arc
-#endif
-
 #include <Security/Security.h>
 
 #include <fcntl.h>

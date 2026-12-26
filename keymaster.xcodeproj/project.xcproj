@@ -12,14 +12,16 @@
   },
   "files": [
     { "path": "keymaster.entitlements" },
-    { "path": "keymaster.mm", "target-membership": [ "keymaster/compile-sources" ] },
     {
       "kind": "group",
       "name": "Frameworks",
       "children": [
+        { "path": "<SDK>/System/Library/Frameworks/CoreFoundation.framework", "target-membership": [ "keymaster/frameworks" ] },
         { "path": "<SDK>/System/Library/Frameworks/Security.framework", "target-membership": [ "keymaster/frameworks" ] },
       ],
-    }, {
+    },
+    { "path": "keymaster.cpp", "target-membership": [ "keymaster/compile-sources" ] },
+    {
       "kind": "group",
       "name": "Products",
       "children": [
