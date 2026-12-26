@@ -1,13 +1,13 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
 
+#define __STDC_WANT_LIB_EXT1__ 1
 #include <fcntl.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
 #include <termios.h>
 #include <unistd.h>
-
-#include <cerrno>
-#include <csignal>
-#include <cstdlib>
 
 #include <exception>
 #include <iostream>
@@ -91,7 +91,7 @@ private:
   scope_exit& operator=(const scope_exit&) = delete;
 };
 
-std::array<UInt8, 1024> secret_buffer;
+std::array<UInt8, 16> secret_buffer;
 int tty_fd = -1;
 struct termios term_saver = {};
 
@@ -102,6 +102,7 @@ extern "C" void die_handler(int) {
   tcsetattr(tty_fd, TCSAFLUSH, &term_saver);
   write(tty_fd, "\n", 1);
   write(STDOUT_FILENO, die_message, die_message_length);
+  // memset_sは非同期シグナル安全が保証されないのでmemsetを呼ぶ。
   memset(secret_buffer.data(), 0, secret_buffer.size());
   _exit(EXIT_FAILURE);
 }
@@ -160,7 +161,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
       throw std::system_error(errno, std::system_category(), "failed to write");
     }
 
-    while (p != secret_buffer.end()) {
+    while (true) {
       char c = 0;
       const ssize_t result = read(tty_fd, &c, 1);
       if (result == -1) {
@@ -174,11 +175,15 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
       } else if (c == '\b' || c == 127) {
         while (p != secret_buffer.begin()) {
           const UInt8 b = *--p;
+          // UTF8-tailでないオクテットまで戻す。
           if (b < 0x80 || 0xBF < b) {
             break;
           }
         }
       } else {
+        if (p == secret_buffer.end()) {
+          throw std::runtime_error("secret too long");
+        }
         *p++ = c;
       }
     }
