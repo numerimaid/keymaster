@@ -17,7 +17,8 @@
       "kind": "group",
       "name": "Frameworks",
       "children": [
-        { "path": "<DEVELOPER>/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS27.3.sdk/System/Library/Frameworks/Security.framework", "target-membership": [ "keymaster/frameworks" ] },
+        { "path": "<SDK>/System/Library/Frameworks/Security.framework", "target-membership": [ "keymaster/frameworks" ] },
+        { "path": "<DEVELOPER>/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS27.3.sdk/System/Library/Frameworks/Security.framework" },
       ],
     }, {
       "kind": "group",
@@ -35,8 +36,8 @@
       "product-type": "application",
       "build-phases": [
         "compile-sources",
-        "frameworks",
         "resources",
+        "frameworks",
       ],
       "build-settings": {
         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
