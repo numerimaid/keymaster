@@ -21,6 +21,12 @@
 #include <utility>
 #include <vector>
 
+struct cf_deleter {
+  void operator()(CFTypeRef ref) {
+    CFRelease(ref);
+  }
+};
+
 using cf_string_t = std::shared_ptr<std::remove_pointer_t<CFStringRef>>;
 using cf_dictionary_t = std::shared_ptr<std::remove_pointer_t<CFMutableDictionaryRef>>;
 
@@ -162,11 +168,13 @@ int add(const cf_string_t& account, const cf_string_t& service) {
       &CFRelease);
 
   CFErrorRef error = nullptr;
-  SecAccessControlRef access_control = SecAccessControlCreateWithFlags(
-      nullptr,
-      kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
-      kSecAccessControlBiometryCurrentSet,
-      &error);
+  std::unique_ptr<std::remove_pointer_t<SecAccessControlRef>, cf_deleter> access_control(
+      SecAccessControlCreateWithFlags(
+            nullptr,
+            kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+            kSecAccessControlBiometryCurrentSet,
+            &error));
+  AUTO_SCOPE_EXIT([&]{ if (error) { CFRelease(error); } });
   if (!access_control) {
     std::cerr << "failed to SecAccessControlCreateWithFlags: " << CFErrorGetCode(error) << "\n";
     return EXIT_FAILURE;
@@ -177,7 +185,7 @@ int add(const cf_string_t& account, const cf_string_t& service) {
   CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
   CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
-  CFDictionarySetValue(query.get(), kSecAttrAccessControl, access_control);
+  CFDictionarySetValue(query.get(), kSecAttrAccessControl, access_control.get());
   CFDictionarySetValue(query.get(), kSecValueData, secret.get());
 
   OSStatus status = SecItemAdd(query.get(), nullptr);
@@ -216,6 +224,7 @@ int get(const cf_string_t& account, const cf_string_t& service) {
 
   CFTypeRef result = nullptr;
   OSStatus status = SecItemCopyMatching(query.get(), &result);
+  AUTO_SCOPE_EXIT([&]{ if (result) { CFRelease(result); } });
   if (status != errSecSuccess || !result || CFGetTypeID(result) != CFDataGetTypeID()) {
     std::cerr << "failed to SecItemCopyMatching: " << status << "\n";
     return EXIT_FAILURE;
