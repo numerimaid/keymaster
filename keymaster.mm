@@ -230,13 +230,23 @@ void usage(const std::string_view& program) {
 }
 
 int main(int argc, char* argv[]) {
-  if (argc < 3) {
-    usage(argv[0]);
-    return EXIT_FAILURE;
-  }
-
   try {
+    if (argc < 2) {
+      usage(argv[0]);
+      return EXIT_FAILURE;
+    }
+
     const std::string_view command(argv[1]);
+    if (command == "help" || command == "-h" || command == "--help") {
+      usage(argv[0]);
+      return EXIT_SUCCESS;
+    }
+
+    if (argc < 4 || (command != "add" && command != "del" && command != "get")) {
+      usage(argv[0]);
+      return EXIT_FAILURE;
+    }
+
     cf_string_t account(
         CFStringCreateWithCString(nullptr, argv[2], kCFStringEncodingUTF8),
         &CFRelease);
@@ -248,16 +258,11 @@ int main(int argc, char* argv[]) {
       return add(account, service);
     } else if (command == "del") {
       return del(account, service);
-    } else if (command == "get") {
+    } else {
       return get(account, service);
-    } else if (command == "help") {
-      usage(argv[0]);
-      return EXIT_SUCCESS;
     }
-
-    std::cerr << "unknown command " << command << "\n";
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
+    return EXIT_FAILURE;
   }
-  return EXIT_FAILURE;
 }
