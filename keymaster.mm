@@ -43,46 +43,20 @@ template <class T>
 class scope_exit {
 public:
   explicit scope_exit(T&& function)
-    : execute_(true),
-      function_(std::forward<T>(function)) {}
+    : function_(std::forward<T>(function)) {}
 
-  scope_exit(scope_exit&& that)
-    : execute_(that.execute_),
-    function_(std::move(that.function_)) {
-    that.release();
-  }
-
-  ~scope_exit() {
+  ~scope_exit() noexcept {
     try {
-      if (execute_) {
-        function_();
-      }
+      function_();
     } catch (...) {}
   }
 
-  void release() {
-    execute_ = false;
-  }
-
 private:
-  bool execute_;
   T function_;
 
   scope_exit(const scope_exit&) = delete;
   scope_exit& operator=(const scope_exit&) = delete;
 };
-
-template <class T>
-scope_exit<std::decay_t<T>> make_scope_exit(T&& function) {
-  return scope_exit<std::decay_t<T>>(std::forward<T>(function));
-}
-
-#define PP_CAT_IMPL(x, y) x ## y
-#define PP_CAT(x, y) PP_CAT_IMPL(x, y)
-
-#define AUTO_SCOPE_EXIT(function) \
-  const auto PP_CAT(auto_acope_exit_, __LINE__) = make_scope_exit(function) \
-/**/
 
 template <class T>
 std::vector<T> read_secret(const std::string_view& prompt) {
@@ -94,7 +68,7 @@ std::vector<T> read_secret(const std::string_view& prompt) {
   if (fd == -1) {
     throw std::system_error(errno, std::system_category(), "failed to open");
   }
-  AUTO_SCOPE_EXIT([&]{ close(fd); });
+  scope_exit close_fd([&]{ close(fd); });
 
   std::vector<T> secret;
 
@@ -109,8 +83,7 @@ std::vector<T> read_secret(const std::string_view& prompt) {
     if (tcsetattr(fd, TCSAFLUSH, &term) == -1) {
       throw std::system_error(errno, std::system_category(), "failed to tcsetattr");
     }
-
-    AUTO_SCOPE_EXIT([&]{ tcsetattr(fd, TCSAFLUSH, &save); });
+    scope_exit restore_terminal([&]{ tcsetattr(fd, TCSAFLUSH, &save); });
 
     while (true) {
       if (write(fd, prompt.data(), prompt.size()) == -1) {
@@ -172,7 +145,7 @@ int add(const cf_string_t& account, const cf_string_t& service) {
             kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
             kSecAccessControlBiometryCurrentSet,
             &error));
-  AUTO_SCOPE_EXIT([&]{ if (error) { CFRelease(error); } });
+  scope_exit release_error([&]{ if (error) CFRelease(error); });
   if (!access_control) {
     std::cerr << "failed to SecAccessControlCreateWithFlags: " << CFErrorGetCode(error) << "\n";
     return EXIT_FAILURE;
@@ -222,7 +195,7 @@ int get(const cf_string_t& account, const cf_string_t& service) {
 
   CFTypeRef result = nullptr;
   OSStatus status = SecItemCopyMatching(query.get(), &result);
-  AUTO_SCOPE_EXIT([&]{ if (result) { CFRelease(result); } });
+  scope_exit release_result([&]{ if (result) CFRelease(result); });
   if (status != errSecSuccess || !result || CFGetTypeID(result) != CFDataGetTypeID()) {
     std::cerr << "failed to SecItemCopyMatching: " << status << "\n";
     return EXIT_FAILURE;
