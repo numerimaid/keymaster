@@ -174,6 +174,7 @@ int add(const cf_string_t& account, const cf_string_t& service) {
 
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
+  CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
   CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
   CFDictionarySetValue(query.get(), kSecAttrAccessControl, access_control);
@@ -191,9 +192,9 @@ int add(const cf_string_t& account, const cf_string_t& service) {
 int del(const cf_string_t& account, const cf_string_t& service) {
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
+  CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
   CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
-  CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
 
   OSStatus status = SecItemDelete(query.get());
   if (status != errSecSuccess) {
@@ -207,6 +208,7 @@ int del(const cf_string_t& account, const cf_string_t& service) {
 int get(const cf_string_t& account, const cf_string_t& service) {
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
+  CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
   CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
   CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
