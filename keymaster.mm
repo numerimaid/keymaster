@@ -4,8 +4,6 @@
 
 #include <Security/Security.h>
 
-#include <readpassphrase.h>
-
 #include <cstdlib>
 #include <array>
 #include <iostream>
@@ -22,14 +20,8 @@ int add(const std::vector<const char*> args) {
       CFStringCreateWithCString(nullptr, args.at(1), kCFStringEncodingUTF8),
       &CFRelease);
 
-  std::array<char, 256> buffer;
-  if (!readpassphrase("password: ", buffer.data(), buffer.size(), RPP_ECHO_OFF)) {
-    std::cerr << "failed to readpassphrase\n";
-    return EXIT_FAILURE;
-  }
-
   std::shared_ptr<std::remove_pointer_t<CFDataRef>> password(
-      CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(buffer.data()), std::strlen(buffer.data())),
+      CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(args.at(2)), std::strlen(args.at(2))),
       &CFRelease);
 
   CFErrorRef error = nullptr;
@@ -100,52 +92,13 @@ int get(const std::vector<const char*>& args) {
   return EXIT_SUCCESS;
 }
 
-int main(int argc, char* argv[]) {
-  if (argc < 2) {
-    std::cerr << "usage: " << argv[0] << " command args...\n";
-    return EXIT_FAILURE;
-  }
-  const std::string_view command(argv[1]);
-  std::vector<const char*> args(argv + 1, argv + argc);
-  if (command == "add") {
-    add(args);
-  } else if (command == "get") {
-    get(args);
-  }
-
-/*
-  if (argc < 3) {
-    std::cerr << "usage: " << argv[0] << " account service\n";
-    return EXIT_FAILURE;
-  }
-
+int del(const std::vector<const char*>& args) {
   std::shared_ptr<std::remove_pointer_t<CFStringRef>> account(
-      CFStringCreateWithCString(nullptr, argv[1], kCFStringEncodingUTF8),
+      CFStringCreateWithCString(nullptr, args.at(0), kCFStringEncodingUTF8),
       &CFRelease);
   std::shared_ptr<std::remove_pointer_t<CFStringRef>> service(
-      CFStringCreateWithCString(nullptr, argv[2], kCFStringEncodingUTF8),
+      CFStringCreateWithCString(nullptr, args.at(1), kCFStringEncodingUTF8),
       &CFRelease);
-
-  std::array<char, 256> buffer;
-  if (!readpassphrase("password: ", buffer.data(), buffer.size(), RPP_ECHO_OFF)) {
-    std::cerr << "failed to readpassphrase\n";
-    return EXIT_FAILURE;
-  }
-
-  std::shared_ptr<std::remove_pointer_t<CFDataRef>> password(
-      CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(buffer.data()), std::strlen(buffer.data())),
-      &CFRelease);
-
-  CFErrorRef error = nullptr;
-  SecAccessControlRef access_control = SecAccessControlCreateWithFlags(
-      nullptr,
-      kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
-      kSecAccessControlBiometryCurrentSet,
-      &error);
-  if (!access_control) {
-    std::cerr << "failed to SecAccessControlCreateWithFlags: " << CFErrorGetCode(error) << "\n";
-    return EXIT_FAILURE;
-  }
 
   std::shared_ptr<std::remove_pointer_t<CFMutableDictionaryRef>> query(
       CFDictionaryCreateMutable(
@@ -156,16 +109,32 @@ int main(int argc, char* argv[]) {
       &CFRelease);
 
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
-  CFDictionarySetValue(query.get(), kSecAttrAccessControl, access_control);
-  CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
   CFDictionarySetValue(query.get(), kSecAttrService, service.get());
-  CFDictionarySetValue(query.get(), kSecValueData, password.get());
+  CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
 
-  OSStatus status = SecItemAdd(query.get(), nullptr);
+  OSStatus status = SecItemDelete(query.get());
   if (status != errSecSuccess) {
-    std::cerr << "failed to SecItemAdd: " << status << "\n";
+    std::cerr << "failed to SecItemDelete: " << status << "\n";
     return EXIT_FAILURE;
   }
-*/
+
+  return EXIT_SUCCESS;
+}
+
+int main(int argc, char* argv[]) {
+  if (argc < 2) {
+    std::cerr << "usage: " << argv[0] << " command args...\n";
+    return EXIT_FAILURE;
+  }
+  const std::string_view command(argv[1]);
+  std::vector<const char*> args(argv + 2, argv + argc);
+  if (command == "add") {
+    add(args);
+  } else if (command == "del") {
+    del(args);
+  } else if (command == "get") {
+    get(args);
+  }
+
   return EXIT_FAILURE;
 }
