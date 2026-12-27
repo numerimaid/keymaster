@@ -84,13 +84,11 @@ const sec_error_category& sec_category() noexcept {
 template <class T>
 class scope_exit {
 public:
-  explicit scope_exit(T&& function)
-    : function_(std::forward<T>(function)) {}
+  explicit scope_exit(T function)
+    : function_(std::move(function)) {}
 
   ~scope_exit() noexcept {
-    try {
-      function_();
-    } catch (...) {}
+    function_();
   }
 
 private:
@@ -138,7 +136,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     throw std::system_error(errno, std::system_category(), "failed to open");
   }
 
-  scope_exit close_tty([&]{
+  scope_exit close_tty([]{
     close(tty_fd);
     tty_fd = -1;
   });
@@ -155,7 +153,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     };
 
     std::vector<struct sigaction> signal_savers;
-    scope_exit uninstall_signal_handlers([&]{
+    scope_exit restore_signal_handlers([&]{
       for (std::size_t i = 0; i < signal_savers.size(); ++i) {
         sigaction(signals_to_handle[i], &signal_savers[i], nullptr);
       }
@@ -179,7 +177,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     if (tcsetattr(tty_fd, TCSAFLUSH, &term) == -1) {
       throw std::system_error(errno, std::system_category(), "failed to tcsetattr");
     }
-    scope_exit restore_terminal([&]{ tcsetattr(tty_fd, TCSAFLUSH, &term_saver); });
+    scope_exit restore_terminal([]{ tcsetattr(tty_fd, TCSAFLUSH, &term_saver); });
 
     write_impl(tty_fd, prompt.data(), prompt.size());
 
@@ -223,7 +221,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
 }
 
 void add(CFStringRef account, CFStringRef service) {
-  scope_exit clear_secret([&]{ memset_s(secret_buffer.data(), secret_buffer.size(), 0, secret_buffer.size()); });
+  scope_exit clear_secret([]{ memset_s(secret_buffer.data(), secret_buffer.size(), 0, secret_buffer.size()); });
   std::ptrdiff_t size = read_secret("Secret: ");
 
   std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
