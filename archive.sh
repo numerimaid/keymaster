@@ -21,3 +21,11 @@ xcodebuild \
   MARKETING_VERSION="$version" \
   CURRENT_PROJECT_VERSION="$build" \
   archive
+
+xcodebuild \
+  -exportArchive \
+  -archivePath "$archive" \
+  -exportPath "$dir/export" \
+  -exportOptionsPlist "$root/ExportOptions.plist" \
+  -allowProvisioningUpdates
+
