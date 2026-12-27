@@ -1,7 +1,8 @@
+#define __STDC_WANT_LIB_EXT1__ 1
+
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
 
-#define __STDC_WANT_LIB_EXT1__ 1
 #include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -102,7 +103,7 @@ extern "C" void die_handler(int) {
   tcsetattr(tty_fd, TCSAFLUSH, &term_saver);
   write(tty_fd, "\n", 1);
   write(STDOUT_FILENO, die_message, die_message_length);
-  // memset_sは非同期シグナル安全が保証されないのでmemsetを呼ぶ。
+  // memset_sは非同期シグナル安全ではないのでmemsetを呼ぶ。
   memset(secret_buffer.data(), 0, secret_buffer.size());
   _exit(EXIT_FAILURE);
 }
@@ -198,9 +199,10 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
 
 void add(const cf_string_t& account, const cf_string_t& service) {
   std::ptrdiff_t size = read_secret("Secret: ");
+  scope_exit clear_secret([&]{ memset_s(secret_buffer.data(), secret_buffer.size(), 0, secret_buffer.size()); });
 
   std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
-      CFDataCreate(nullptr, secret_buffer.data(), size));
+      CFDataCreateWithBytesNoCopy(nullptr, secret_buffer.data(), size, kCFAllocatorNull));
 
   CFErrorRef error = nullptr;
   std::unique_ptr<std::remove_pointer_t<SecAccessControlRef>, cf_deleter> access_control(
