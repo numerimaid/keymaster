@@ -5,10 +5,12 @@ root=$(cd "$(dirname "$0")" && pwd)
 . "$root/config-version.sh"
 . "$root/config-build.sh"
 
-team_id=${1:?"$0 <team-id>"}
+team_id=$1
+keychain=${2:?"$0 <team-id> <keychain-profile>"}
 
 dir=$root/build/$version
 archive=$dir/keymaster.xcarchive
+app=$dir/export/keymaster.app
 
 mkdir -p "$dir"
 
@@ -29,3 +31,13 @@ xcodebuild \
   -exportOptionsPlist "$root/ExportOptions.plist" \
   -allowProvisioningUpdates
 
+ditto -c -k --keepParent \
+    "$app" \
+    "$dir/notarization.zip"
+
+xcrun notarytool submit \
+    "$dir/notarization.zip" \
+    --keychain-profile "$keychain" \
+    --wait
+
+xcrun stapler staple "$app"
