@@ -197,7 +197,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
   return p - secret_buffer.begin();
 }
 
-void add(const cf_string_t& account, const cf_string_t& service) {
+void add(CFStringRef account, CFStringRef service) {
   std::ptrdiff_t size = read_secret("Secret: ");
   scope_exit clear_secret([&]{ memset_s(secret_buffer.data(), secret_buffer.size(), 0, secret_buffer.size()); });
 
@@ -230,8 +230,8 @@ void add(const cf_string_t& account, const cf_string_t& service) {
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
-  CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
-  CFDictionarySetValue(query.get(), kSecAttrService, service.get());
+  CFDictionarySetValue(query.get(), kSecAttrAccount, account);
+  CFDictionarySetValue(query.get(), kSecAttrService, service);
   CFDictionarySetValue(query.get(), kSecAttrAccessControl, access_control.get());
   CFDictionarySetValue(query.get(), kSecValueData, secret.get());
 
@@ -241,12 +241,12 @@ void add(const cf_string_t& account, const cf_string_t& service) {
   }
 }
 
-void del(const cf_string_t& account, const cf_string_t& service) {
+void del(CFStringRef account, CFStringRef service) {
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
-  CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
-  CFDictionarySetValue(query.get(), kSecAttrService, service.get());
+  CFDictionarySetValue(query.get(), kSecAttrAccount, account);
+  CFDictionarySetValue(query.get(), kSecAttrService, service);
 
   OSStatus status = SecItemDelete(query.get());
   if (status != errSecSuccess) {
@@ -254,12 +254,12 @@ void del(const cf_string_t& account, const cf_string_t& service) {
   }
 }
 
-void get(const cf_string_t& account, const cf_string_t& service) {
+void get(CFStringRef account, CFStringRef service) {
   cf_dictionary_t query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
-  CFDictionarySetValue(query.get(), kSecAttrAccount, account.get());
-  CFDictionarySetValue(query.get(), kSecAttrService, service.get());
+  CFDictionarySetValue(query.get(), kSecAttrAccount, account);
+  CFDictionarySetValue(query.get(), kSecAttrService, service);
   CFDictionarySetValue(query.get(), kSecReturnData, kCFBooleanTrue);
   CFDictionarySetValue(query.get(), kSecMatchLimit, kSecMatchLimitOne);
 
@@ -303,11 +303,11 @@ int main(int argc, char* argv[]) {
     }
 
     if (command == "add") {
-      add(account, service);
+      add(account.get(), service.get());
     } else if (command == "del") {
-      del(account, service);
+      del(account.get(), service.get());
     } else if (command == "get") {
-      get(account, service);
+      get(account.get(), service.get());
     }
     return EXIT_SUCCESS;
   } catch (const std::exception& e) {
