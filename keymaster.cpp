@@ -102,10 +102,27 @@ static constexpr std::size_t die_message_length = std::char_traits<char>::length
 extern "C" void die_handler(int) {
   tcsetattr(tty_fd, TCSAFLUSH, &term_saver);
   write(tty_fd, "\n", 1);
-  write(STDOUT_FILENO, die_message, die_message_length);
+  write(STDERR_FILENO, die_message, die_message_length);
   // memset_sは非同期シグナル安全ではないのでmemsetを呼ぶ。
   memset(secret_buffer.data(), 0, secret_buffer.size());
   _exit(EXIT_FAILURE);
+}
+
+void write_impl(int fd, const char* data, ssize_t size) {
+  while (size > 0) {
+    ssize_t result = write(fd, data, size);
+    if (result == -1) {
+      if (errno == EINTR) {
+        continue;
+      }
+      throw std::system_error(errno, std::system_category(), "failed to write");
+    }
+    if (result == 0 || result > size) {
+      throw std::runtime_error("unexpected result");
+    }
+    size -= result;
+    data += result;
+  }
 }
 
 std::ptrdiff_t read_secret(std::string_view prompt) {
@@ -158,14 +175,15 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     }
     scope_exit restore_terminal([&]{ tcsetattr(tty_fd, TCSAFLUSH, &term_saver); });
 
-    if (write(tty_fd, prompt.data(), prompt.size()) == -1) {
-      throw std::system_error(errno, std::system_category(), "failed to write");
-    }
+    write_impl(tty_fd, prompt.data(), prompt.size());
 
     while (true) {
       char c = 0;
       const ssize_t result = read(tty_fd, &c, 1);
       if (result == -1) {
+        if (errno == EINTR) {
+          continue;
+        }
         throw std::system_error(errno, std::system_category(), "failed to read");
       } else if (result == 0) {
         throw std::runtime_error("unexpected eof");
@@ -190,10 +208,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     }
   }
 
-  if (write(tty_fd, "\n", 1) == -1) {
-    throw std::system_error(errno, std::system_category(), "failed to write");
-  }
-
+  write_impl(tty_fd, "\n", 1);
   return p - secret_buffer.begin();
 }
 
@@ -271,8 +286,7 @@ void get(CFStringRef account, CFStringRef service) {
   }
 
   CFDataRef data = static_cast<CFDataRef>(result);
-  const std::string_view secret(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
-  std::cout << secret << std::flush;
+  write_impl(STDOUT_FILENO, reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
 }
 
 void usage(std::string_view program) {
