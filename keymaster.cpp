@@ -59,7 +59,7 @@ std::optional<std::string> get_utf8_string(CFStringRef str) {
   return std::nullopt;
 }
 
-class sec_error_category : public std::error_category {
+class sec_error_category final : public std::error_category {
   const char* name() const noexcept override {
     return "sec";
   }
@@ -75,6 +75,11 @@ class sec_error_category : public std::error_category {
     return out.str();
   }
 };
+
+const sec_error_category& sec_category() noexcept {
+  static const sec_error_category category;
+  return category;
+}
 
 template <class T>
 class scope_exit {
@@ -95,19 +100,18 @@ private:
   scope_exit& operator=(const scope_exit&) = delete;
 };
 
-std::array<UInt8, 16> secret_buffer;
+std::array<UInt8, 1024> secret_buffer;
 int tty_fd = -1;
 struct termios term_saver = {};
 
-static constexpr char die_message[] = "caught signal\n";
-static constexpr std::size_t die_message_length = std::char_traits<char>::length(die_message);
-
 extern "C" void die_handler(int) {
-  tcsetattr(tty_fd, TCSAFLUSH, &term_saver);
-  write(tty_fd, "\n", 1);
-  write(STDERR_FILENO, die_message, die_message_length);
-  // memset_sは非同期シグナル安全ではないのでmemsetを呼ぶ。
-  memset(secret_buffer.data(), 0, secret_buffer.size());
+  // memset_sは非同期シグナル安全ではないので自前でクリアする。
+  volatile UInt8* p = secret_buffer.data();
+  for (std::size_t i = 0; i < secret_buffer.size(); ++i) {
+    p[i] = 0;
+  }
+  tcflush(tty_fd, TCIFLUSH);
+  while (tcsetattr(tty_fd, TCSANOW, &term_saver) == -1 && errno == EINTR) {}
   _exit(EXIT_FAILURE);
 }
 
@@ -147,27 +151,26 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
 
   {
     static constexpr int signals_to_handle[] = {
-      SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGALRM, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU,
+      SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGALRM, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2,
     };
+
+    std::vector<struct sigaction> signal_savers;
+    scope_exit uninstall_signal_handlers([&]{
+      for (std::size_t i = 0; i < signal_savers.size(); ++i) {
+        sigaction(signals_to_handle[i], &signal_savers[i], nullptr);
+      }
+    });
 
     for (const int sig : signals_to_handle) {
       struct sigaction sa = {};
-      sigemptyset(&sa.sa_mask);
+      sigfillset(&sa.sa_mask);
       sa.sa_handler = die_handler;
-      sa.sa_flags = SA_NODEFER | SA_RESETHAND | SA_RESTART;
-      if (sigaction(sig, &sa, nullptr) == -1) {
+      struct sigaction saver = {};
+      if (sigaction(sig, &sa, &saver) == -1) {
         throw std::system_error(errno, std::system_category(), "failed to sigaction");
       }
+      signal_savers.push_back(saver);
     }
-
-    scope_exit uninstall_signal_handlers([&]{
-      for (const int sig : signals_to_handle) {
-        struct sigaction sa = {};
-        sigemptyset(&sa.sa_mask);
-        sa.sa_handler = SIG_DFL;
-        sigaction(sig, &sa, nullptr);
-      }
-    });
 
     struct termios term = term_saver;
     term.c_lflag &= ~(ECHO | ECHONL | ICANON);
@@ -216,8 +219,8 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
 }
 
 void add(CFStringRef account, CFStringRef service) {
-  std::ptrdiff_t size = read_secret("Secret: ");
   scope_exit clear_secret([&]{ memset_s(secret_buffer.data(), secret_buffer.size(), 0, secret_buffer.size()); });
+  std::ptrdiff_t size = read_secret("Secret: ");
 
   std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
       CFDataCreateWithBytesNoCopy(nullptr, secret_buffer.data(), size, kCFAllocatorNull));
@@ -255,7 +258,7 @@ void add(CFStringRef account, CFStringRef service) {
 
   OSStatus status = SecItemAdd(query.get(), nullptr);
   if (status != errSecSuccess) {
-    throw std::system_error(status, sec_error_category(), "failed to SecItemAdd");
+    throw std::system_error(status, sec_category(), "failed to SecItemAdd");
   }
 }
 
@@ -268,7 +271,7 @@ void del(CFStringRef account, CFStringRef service) {
 
   OSStatus status = SecItemDelete(query.get());
   if (status != errSecSuccess) {
-    throw std::system_error(status, sec_error_category(), "failed to SecItemDelete");
+    throw std::system_error(status, sec_category(), "failed to SecItemDelete");
   }
 }
 
@@ -285,7 +288,7 @@ void get(CFStringRef account, CFStringRef service) {
   OSStatus status = SecItemCopyMatching(query.get(), &result);
   scope_exit release_result([&]{ if (result) CFRelease(result); });
   if (status != errSecSuccess || !result || CFGetTypeID(result) != CFDataGetTypeID()) {
-    throw std::system_error(status, sec_error_category(), "failed to SecItemCopyMatching");
+    throw std::system_error(status, sec_category(), "failed to SecItemCopyMatching");
   }
 
   CFDataRef data = static_cast<CFDataRef>(result);
