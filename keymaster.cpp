@@ -5,11 +5,14 @@
 
 #include <fcntl.h>
 #include <signal.h>
-#include <stdlib.h>
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
 
+#include <cstddef>
+#include <cstdlib>
+
+#include <array>
 #include <exception>
 #include <iostream>
 #include <memory>
