@@ -113,7 +113,7 @@ extern "C" void die_handler(int) {
   _exit(EXIT_FAILURE);
 }
 
-void write_impl(int fd, const char* data, ssize_t size) {
+void write_all(int fd, const char* data, std::size_t size) {
   while (size > 0) {
     ssize_t result = write(fd, data, size);
     if (result == -1) {
@@ -122,8 +122,8 @@ void write_impl(int fd, const char* data, ssize_t size) {
       }
       throw std::system_error(errno, std::system_category(), "failed to write");
     }
-    if (result == 0 || result > size) {
-      throw std::runtime_error("unexpected result");
+    if (result <= 0 || static_cast<std::size_t>(result) > size) {
+      throw std::runtime_error("unexpected result from write");
     }
     size -= result;
     data += result;
@@ -179,7 +179,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     }
     scope_exit restore_terminal([]{ tcsetattr(tty_fd, TCSAFLUSH, &term_saver); });
 
-    write_impl(tty_fd, prompt.data(), prompt.size());
+    write_all(tty_fd, prompt.data(), prompt.size());
 
     while (true) {
       char c = 0;
@@ -216,7 +216,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     }
   }
 
-  write_impl(tty_fd, "\n", 1);
+  write_all(tty_fd, "\n", 1);
   return p - secret_buffer.begin();
 }
 
@@ -289,12 +289,15 @@ void get(CFStringRef account, CFStringRef service) {
   CFTypeRef result = nullptr;
   OSStatus status = SecItemCopyMatching(query.get(), &result);
   scope_exit release_result([&]{ if (result) CFRelease(result); });
-  if (status != errSecSuccess || !result || CFGetTypeID(result) != CFDataGetTypeID()) {
+  if (status != errSecSuccess) {
     throw std::system_error(status, sec_category(), "failed to SecItemCopyMatching");
+  }
+  if (!result || CFGetTypeID(result) != CFDataGetTypeID()) {
+    throw std::runtime_error("unexpected result from SecItemCopyMatching");
   }
 
   CFDataRef data = static_cast<CFDataRef>(result);
-  write_impl(STDOUT_FILENO, reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
+  write_all(STDOUT_FILENO, reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
 }
 
 void usage(std::string_view program) {
