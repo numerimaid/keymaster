@@ -48,11 +48,11 @@ std::optional<std::string> get_utf8_string(CFStringRef str) {
   if (const char* ptr = CFStringGetCStringPtr(str, kCFStringEncodingUTF8)) {
     return ptr;
   }
-  CFIndex utf16_length = CFStringGetLength(str);
-  CFIndex max_size = CFStringGetMaximumSizeForEncoding(utf16_length, kCFStringEncodingUTF8);
-  if (max_size != kCFNotFound) {
-    std::vector<char> buffer(max_size + 1);
-    if (CFStringGetCString(str, buffer.data(), buffer.size(), kCFStringEncodingUTF8)) {
+  const CFIndex max_size = CFStringGetMaximumSizeForEncoding(CFStringGetLength(str), kCFStringEncodingUTF8);
+  if (max_size != kCFNotFound && max_size >= 0) {
+    const CFIndex size = max_size + 1;
+    std::vector<char> buffer(static_cast<std::size_t>(size));
+    if (CFStringGetCString(str, buffer.data(), size, kCFStringEncodingUTF8)) {
       return buffer.data();
     }
   }
@@ -125,7 +125,7 @@ void write_all(int fd, const char* data, std::size_t size) {
     if (result <= 0 || static_cast<std::size_t>(result) > size) {
       throw std::runtime_error("unexpected result from write");
     }
-    size -= result;
+    size -= static_cast<std::size_t>(result);
     data += result;
   }
 }
@@ -171,7 +171,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     }
 
     struct termios term = term_saver;
-    term.c_lflag &= ~(ECHO | ECHONL | ICANON);
+    term.c_lflag &= ~static_cast<tcflag_t>(ECHO | ECHONL | ICANON);
     term.c_cc[VMIN] = 1;
     term.c_cc[VTIME] = 0;
     if (tcsetattr(tty_fd, TCSAFLUSH, &term) == -1) {
@@ -211,7 +211,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
         if (p == secret_buffer.end()) {
           throw std::runtime_error("secret too long");
         }
-        *p++ = c;
+        *p++ = static_cast<UInt8>(c);
       }
     }
   }
@@ -221,7 +221,9 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
 }
 
 void add(CFStringRef account, CFStringRef service) {
-  scope_exit clear_secret([]{ memset_s(secret_buffer.data(), secret_buffer.size(), 0, secret_buffer.size()); });
+  scope_exit clear_secret([]{
+    memset_s(secret_buffer.data(), secret_buffer.size(), 0, secret_buffer.size());
+  });
   std::ptrdiff_t size = read_secret("Secret: ");
 
   std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
@@ -297,7 +299,10 @@ void get(CFStringRef account, CFStringRef service) {
   }
 
   CFDataRef data = static_cast<CFDataRef>(result);
-  write_all(STDOUT_FILENO, reinterpret_cast<const char*>(CFDataGetBytePtr(data)), CFDataGetLength(data));
+  write_all(
+      STDOUT_FILENO,
+      reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+      static_cast<std::size_t>(CFDataGetLength(data)));
 }
 
 void usage(std::string_view program) {
