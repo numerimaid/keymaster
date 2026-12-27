@@ -59,6 +59,19 @@ std::optional<std::string> get_utf8_string(CFStringRef str) {
   return std::nullopt;
 }
 
+std::string get_bundle_string(CFStringRef key) {
+  if (const CFBundleRef bundle = CFBundleGetMainBundle()) {
+    if (const CFTypeRef value = CFBundleGetValueForInfoDictionaryKey(bundle, key)) {
+      if (CFGetTypeID(value) == CFStringGetTypeID()) {
+        if (const auto result = get_utf8_string(static_cast<CFStringRef>(value))) {
+          return *result;
+        }
+      }
+    }
+  }
+  throw std::runtime_error("failed to get bundle string");
+}
+
 class sec_error_category final : public std::error_category {
   const char* name() const noexcept override {
     return "sec";
@@ -308,24 +321,36 @@ void get(CFStringRef account, CFStringRef service) {
       static_cast<std::size_t>(CFDataGetLength(data)));
 }
 
-void usage(std::string_view program) {
-  std::cerr << "usage: " << program << " add|del|get account service\n";
+static constexpr char usage[] = R"(usage:
+  keymaster add|del|get <account> <service>
+  keymaster help|version
+)";
+
+void print_version() {
+  const auto version = get_bundle_string(CFSTR("CFBundleShortVersionString"));
+  const auto build = get_bundle_string(kCFBundleVersionKey);
+  std::cout << "keymaster " << version << " (" << build << ")\n";
 }
 
 int main(int argc, char* argv[]) {
   try {
     if (argc < 2) {
-      usage(argv[0]);
+      std::cerr << usage;
       return EXIT_FAILURE;
     }
 
     const std::string_view command(argv[1]);
     if (command == "help" || command == "-h" || command == "--help") {
-      usage(argv[0]);
+      std::cerr << usage;
       return EXIT_SUCCESS;
     }
+    if (command == "version" || command == "-v" || command == "--version") {
+      print_version();
+      return EXIT_SUCCESS;
+    }
+
     if (argc < 4 || (command != "add" && command != "del" && command != "get")) {
-      usage(argv[0]);
+      std::cerr << usage;
       return EXIT_FAILURE;
     }
 
