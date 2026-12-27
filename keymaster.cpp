@@ -32,11 +32,11 @@ struct cf_deleter {
   }
 };
 
-using cf_string_t = std::unique_ptr<std::remove_pointer_t<CFStringRef>, cf_deleter>;
-using cf_dictionary_t = std::unique_ptr<std::remove_pointer_t<CFMutableDictionaryRef>, cf_deleter>;
+template <class T>
+using cf_pointer = std::unique_ptr<std::remove_pointer_t<T>, cf_deleter>;
 
-cf_dictionary_t make_cf_dictionary() {
-  return cf_dictionary_t(
+cf_pointer<CFMutableDictionaryRef> make_cf_dictionary() {
+  return cf_pointer<CFMutableDictionaryRef>(
       CFDictionaryCreateMutable(
           nullptr,
           0,
@@ -65,8 +65,8 @@ class sec_error_category final : public std::error_category {
   }
 
   std::string message(int code) const override {
-    if (cf_string_t str = cf_string_t(SecCopyErrorMessageString(code, nullptr))) {
-      if (const std::optional<std::string> message = get_utf8_string(str.get())) {
+    if (const auto str = cf_pointer<CFStringRef>(SecCopyErrorMessageString(code, nullptr))) {
+      if (const auto message = get_utf8_string(str.get())) {
         return *message;
       }
     }
@@ -115,7 +115,7 @@ extern "C" void die_handler(int) {
 
 void write_all(int fd, const char* data, std::size_t size) {
   while (size > 0) {
-    ssize_t result = write(fd, data, size);
+    const ssize_t result = write(fd, data, size);
     if (result == -1) {
       if (errno == EINTR) {
         continue;
@@ -136,7 +136,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     throw std::system_error(errno, std::system_category(), "failed to open");
   }
 
-  scope_exit close_tty([]{
+  const scope_exit close_tty([]{
     close(tty_fd);
     tty_fd = -1;
   });
@@ -149,13 +149,14 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
 
   {
     static constexpr int signals_to_handle[] = {
-      SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGALRM, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2,
+      SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGALRM, SIGTERM,
+      SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2,
     };
 
-    std::vector<struct sigaction> signal_savers;
-    scope_exit restore_signal_handlers([&]{
-      for (std::size_t i = 0; i < signal_savers.size(); ++i) {
-        sigaction(signals_to_handle[i], &signal_savers[i], nullptr);
+    std::vector<struct sigaction> sigaction_savers;
+    const scope_exit restore_signal_handlers([&]{
+      for (std::size_t i = 0; i < sigaction_savers.size(); ++i) {
+        sigaction(signals_to_handle[i], &sigaction_savers[i], nullptr);
       }
     });
 
@@ -167,7 +168,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
       if (sigaction(sig, &sa, &saver) == -1) {
         throw std::system_error(errno, std::system_category(), "failed to sigaction");
       }
-      signal_savers.push_back(saver);
+      sigaction_savers.push_back(saver);
     }
 
     struct termios term = term_saver;
@@ -177,7 +178,9 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
     if (tcsetattr(tty_fd, TCSAFLUSH, &term) == -1) {
       throw std::system_error(errno, std::system_category(), "failed to tcsetattr");
     }
-    scope_exit restore_terminal([]{ tcsetattr(tty_fd, TCSAFLUSH, &term_saver); });
+    const scope_exit restore_terminal([]{
+      tcsetattr(tty_fd, TCSAFLUSH, &term_saver);
+    });
 
     write_all(tty_fd, prompt.data(), prompt.size());
 
@@ -203,7 +206,7 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
       } else if (c == '\b' || c == 0x7F) {
         while (p != secret_buffer.begin()) {
           const UInt8 b = std::exchange(*--p, 0);
-          if (b < 0x80 || 0xBF < b) {
+          if ((b & 0xC0) != 0x80) {
             break;
           }
         }
@@ -221,25 +224,25 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
 }
 
 void add(CFStringRef account, CFStringRef service) {
-  scope_exit clear_secret([]{
+  const scope_exit clear_secret([]{
     memset_s(secret_buffer.data(), secret_buffer.size(), 0, secret_buffer.size());
   });
-  std::ptrdiff_t size = read_secret("Secret: ");
 
-  std::unique_ptr<std::remove_pointer_t<CFDataRef>, cf_deleter> secret(
+  const std::ptrdiff_t size = read_secret("Secret: ");
+  cf_pointer<CFDataRef> secret(
       CFDataCreateWithBytesNoCopy(nullptr, secret_buffer.data(), size, kCFAllocatorNull));
 
   CFErrorRef error = nullptr;
-  std::unique_ptr<std::remove_pointer_t<SecAccessControlRef>, cf_deleter> access_control(
+  const cf_pointer<SecAccessControlRef> access_control(
       SecAccessControlCreateWithFlags(
-            nullptr,
-            kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
-            kSecAccessControlBiometryCurrentSet,
-            &error));
-  scope_exit release_error([&]{ if (error) CFRelease(error); });
+          nullptr,
+          kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+          kSecAccessControlBiometryCurrentSet,
+          &error));
+  const cf_pointer<CFErrorRef> owner(error);
   if (!access_control) {
     std::optional<std::string> message;
-    if (cf_string_t str = cf_string_t(CFErrorCopyDescription(error))) {
+    if (const auto str = cf_pointer<CFStringRef>(CFErrorCopyDescription(error))) {
       message = get_utf8_string(str.get());
     }
     std::ostringstream out;
@@ -252,7 +255,7 @@ void add(CFStringRef account, CFStringRef service) {
     throw std::runtime_error(out.str());
   }
 
-  cf_dictionary_t query = make_cf_dictionary();
+  const auto query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
   CFDictionarySetValue(query.get(), kSecAttrAccount, account);
@@ -260,27 +263,27 @@ void add(CFStringRef account, CFStringRef service) {
   CFDictionarySetValue(query.get(), kSecAttrAccessControl, access_control.get());
   CFDictionarySetValue(query.get(), kSecValueData, secret.get());
 
-  OSStatus status = SecItemAdd(query.get(), nullptr);
+  const OSStatus status = SecItemAdd(query.get(), nullptr);
   if (status != errSecSuccess) {
     throw std::system_error(status, sec_category(), "failed to SecItemAdd");
   }
 }
 
 void del(CFStringRef account, CFStringRef service) {
-  cf_dictionary_t query = make_cf_dictionary();
+  const auto query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
   CFDictionarySetValue(query.get(), kSecAttrAccount, account);
   CFDictionarySetValue(query.get(), kSecAttrService, service);
 
-  OSStatus status = SecItemDelete(query.get());
+  const OSStatus status = SecItemDelete(query.get());
   if (status != errSecSuccess) {
     throw std::system_error(status, sec_category(), "failed to SecItemDelete");
   }
 }
 
 void get(CFStringRef account, CFStringRef service) {
-  cf_dictionary_t query = make_cf_dictionary();
+  const auto query = make_cf_dictionary();
   CFDictionarySetValue(query.get(), kSecClass, kSecClassGenericPassword);
   CFDictionarySetValue(query.get(), kSecUseDataProtectionKeychain, kCFBooleanTrue);
   CFDictionarySetValue(query.get(), kSecAttrAccount, account);
@@ -289,8 +292,8 @@ void get(CFStringRef account, CFStringRef service) {
   CFDictionarySetValue(query.get(), kSecMatchLimit, kSecMatchLimitOne);
 
   CFTypeRef result = nullptr;
-  OSStatus status = SecItemCopyMatching(query.get(), &result);
-  scope_exit release_result([&]{ if (result) CFRelease(result); });
+  const OSStatus status = SecItemCopyMatching(query.get(), &result);
+  const cf_pointer<CFTypeRef> owner(result);
   if (status != errSecSuccess) {
     throw std::system_error(status, sec_category(), "failed to SecItemCopyMatching");
   }
@@ -326,8 +329,10 @@ int main(int argc, char* argv[]) {
       return EXIT_FAILURE;
     }
 
-    cf_string_t account(CFStringCreateWithCString(nullptr, argv[2], kCFStringEncodingUTF8));
-    cf_string_t service(CFStringCreateWithCString(nullptr, argv[3], kCFStringEncodingUTF8));
+    const cf_pointer<CFStringRef> account(
+        CFStringCreateWithCString(nullptr, argv[2], kCFStringEncodingUTF8));
+    const cf_pointer<CFStringRef> service(
+        CFStringCreateWithCString(nullptr, argv[3], kCFStringEncodingUTF8));
     if (!account || !service) {
       throw std::runtime_error("failed to CFStringCreateWithCString");
     }
