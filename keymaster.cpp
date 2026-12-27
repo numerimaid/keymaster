@@ -197,10 +197,14 @@ std::ptrdiff_t read_secret(std::string_view prompt) {
 
       if (c == '\n' || c == '\r') {
         break;
-      } else if (c == '\b' || c == 127) {
+      } else if (c == 0x04) { // Ctrl-D
+        throw std::runtime_error("unexpected eof");
+      } else if (c == 0x15) { // Ctrl-U
+        memset_s(secret_buffer.data(), secret_buffer.size(), 0, secret_buffer.size());
+        p = secret_buffer.begin();
+      } else if (c == '\b' || c == 0x7F) {
         while (p != secret_buffer.begin()) {
-          const UInt8 b = *--p;
-          // UTF8-tailでないオクテットまで戻す。
+          const UInt8 b = std::exchange(*--p, 0);
           if (b < 0x80 || 0xBF < b) {
             break;
           }
