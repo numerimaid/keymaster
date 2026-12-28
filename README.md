@@ -2,13 +2,13 @@
 
 # keymaster
 
-keymaster is a command-line tool for storing secret information in the macOS Keychain and retrieving it via biometric authentication with Touch ID. keymaster stores secret information within its own access group. It cannot access Keychain items stored by other applications.
+keymaster is a command-line tool for storing secret in the macOS Keychain and retrieving it via biometric authentication with Touch ID. keymaster stores secret within its own access group. It cannot access Keychain items stored by other applications.
 
-Say goodbye to tedious, outdated password entry prompts and authenticate with Touch ID—professional and sleek!
+Say goodbye to tedious, outdated password entry prompts and authenticate with Touch ID — professional and sleek!
 
 <img src="touch_id.png" alt="Touch ID" width="50%" />
 
-## Prior Art
+## Background
 
 - [security command-line tool](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains#User-interface): A CLI provided by Apple. Keychain-related functionality primarily targets the File-based Keychain.
 - [johnthethird/keymaster](https://github.com/johnthethird/keymaster): A CLI that accesses the File-based Keychain after authenticating with Touch ID.
@@ -42,7 +42,7 @@ ln -s ~/Applications/keymaster.app/Contents/MacOS/keymaster ~/.local/bin/keymast
 keymaster add your-account your-service
 ```
 
-You will be prompted to enter the secret information. The maximum length of the secret information is 1024 bytes.
+You will be prompted to enter the secret. The maximum length of the secret is 1024 bytes.
 
 ### Deleting an Item
 
@@ -56,7 +56,7 @@ keymaster del your-account your-service
 keymaster get your-account your-service
 ```
 
-You will be prompted for biometric authentication. If authentication is successful, the secret information will be printed to standard output. The output does not include a newline.
+You will be prompted for biometric authentication. If authentication is successful, the secret will be printed to standard output. The output does not include a newline.
 
 ### Displaying Help
 
@@ -82,11 +82,11 @@ keymaster version
 keymaster get ubuntu ubuntu-secret | ssh -T ubuntu 'gnome-keyring-daemon --unlock'
 ```
 
-This example demonstrates how to pass secret information retrieved from the keychain to `gnome-keyring-daemon --unlock` on an Ubuntu server via SSH.
+This example demonstrates how to pass secret retrieved from the keychain to `gnome-keyring-daemon --unlock` on an Ubuntu server via SSH.
 
 ## Notes
 
-- **Adding or removing fingerprints registered with Touch ID will make it impossible to retrieve stored secret information. Back up important secret information separately.**
+- **Adding or removing fingerprints registered with Touch ID will make it impossible to retrieve stored secret. Back up important secret separately.**
 - Do not extract only the executable from `keymaster.app`. Accessing the Data Protection Keychain requires a Provisioning Profile included in the application bundle. Symbolic links to the executable may be used.
 
 ## Build
@@ -102,7 +102,7 @@ xcodebuild \
 
 Set up an Apple Developer Account in Xcode and specify your Team ID and a unique Bundle Identifier. Since this program uses the Data Protection Keychain, proper code signing and a Provisioning Profile are required.
 
-Note that if the keychain access groups differ between your custom build and the distribution version, stored secret information cannot be shared.
+Note that if the keychain access groups differ between your custom build and the distribution version, stored secret cannot be shared.
 
 ```
 build/Release/keymaster.app/Contents/MacOS/keymaster
