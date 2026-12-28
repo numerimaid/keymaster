@@ -1,28 +1,24 @@
 # keymaster
 
-生体認証で保護されたKeychain項目にアクセスするためのCLIです。SecItem APIを利用してData Protection keychainにアクセスするので、パスワード入力でなくTouch IDで認証できます。
+生体認証 (Touch ID) で保護されたKeychain項目にアクセスするためのmacOS用CLIです。SecItem APIを利用してData Protection keychainにアクセスするため、パスワード入力でなくTouch IDで認証できます。
 
 <img src="touch_id.png" alt="Touch ID" style="zoom:50%;" />
 
 ## 先行事例との比較
 
 - [security command-line tool](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains#User-interface): 主としてFile-based keychainに焦点を当てたCLIです。
-- [johnthethird/keymaster](https://github.com/johnthethird/keymaster): 生体認証した後、File-based keychainにアクセスするCLIです。
+- [johnthethird/keymaster](https://github.com/johnthethird/keymaster): Touch IDで認証した後、File-based keychainにアクセスするCLIです。
 
-これらのCLIでKeychain項目にアクセスするには、パスワードを入力するか「常に許可 (allways allow) 」を設定しなければなりません。
-
-
+先行事例のCLIでKeychain項目にアクセスするには、パスワードを入力するか、「常に許可 (allways allow) 」を設定しなければなりません。
 
 ## インストール
 
-[Releases](https://github.com/numerimaid/keymaster/releases)でmacOS 26以降用のUnversal 2 (x86_64 / arm64) を配布しています。ZIPファイル内の`keymaster.app`を適当な場所にコピーして、実行ファイルを実行してください。
+[Releases](https://github.com/numerimaid/keymaster/releases)でmacOS 26以降用のUnversal 2 (x86_64 / arm64) を配布しています。ZIPファイルをダウンロードして`keymaster.app`を適当な場所にコピーしてください。
 
 ```sh
 cp -a keymaster.app ~/Applications
 ~/Applications/keymaster.app/Contents/MacOS/keymaster help
 ```
-
-
 
 ## 使い方
 
@@ -46,7 +42,7 @@ keymaster del your-account your-service
 keymaster get your-account your-service
 ```
 
-生体認証を求められます。認証されると標準出力に秘密情報が出力されます。出力は改行を含みません。
+生体認証を求められます。認証に成功すると標準出力に秘密情報が出力されます。出力は改行を含みません。
 
 ### 使用例
 
@@ -54,16 +50,12 @@ keymaster get your-account your-service
 keymaster get ubuntu ubuntu-secret | ssh -T ubuntu 'gnome-keyring-daemon --unlock'
 ```
 
-Keychainから取得した秘密情報をUbuntuサーバーに送信してGNOME Keyringをロック解除します。
-
-
+Keychainから取得した秘密情報をUbuntuサーバーに送信してGNOME Keyringのロックを解除します。
 
 ## 注意事項
 
 - Touch IDの登録を変更すると項目が無効になります。
 - コード署名と公証の関係で`keymaster.app`から実行ファイルだけを取り出すと動かなくなります。
-
-
 
 ## ビルド
 
@@ -79,8 +71,6 @@ build/Release/keymaster.app/Contents/MacOS/keymaster
 
 開発環境ならビルドされたプログラムを直接実行して確認できます。
 
-
-
 ## ライセンス
 
-This project is licensed under the GNU General Public License v3.0 (GPL-3.0) — see the [COPYING](COPYING) file for details.
+This project is licensed under the GNU General Public License v3.0 (GPL-3.0). See the [COPYING](COPYING) file for details.
