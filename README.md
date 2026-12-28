@@ -1,4 +1,4 @@
-(This file was automatically translated from [README.ja.md](README.ja.md))
+(This file was translated from [README.ja.md](README.ja.md))
 
 # keymaster
 
