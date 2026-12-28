@@ -15,12 +15,11 @@
 
 ## インストール
 
-macOS 26以降用のUnversal 2 (x86_64 / arm64) を配布しています。 アプリを適当な場所にコピーした後、実行ファイルにPATHを通してください。
+macOS 26以降用のUnversal 2 (x86_64 / arm64) を配布しています。 アプリを適当な場所にコピーして、実行ファイルを実行してください。
 
 ```sh
 cp -a keymaster.app ~/Applications
-mkdir -p ~/.local/bin
-ln -s ~/Applications/keymaster.app/Contents/MacOS/keymaster ~/.local/bin/keymaster
+~/Applications/keymaster.app/Contents/MacOS/keymaster help
 ```
 
 
@@ -47,7 +46,7 @@ keymaster del your-account your-service
 keymaster get your-account your-service
 ```
 
-生体認証を求められます。認証されると標準出力に秘密情報が出力されます。
+生体認証を求められます。認証されると標準出力に秘密情報が出力されます。出力は改行を含みません。
 
 ### 使用例
 
@@ -59,9 +58,29 @@ Keychainから取得した秘密情報をUbuntuサーバーに送信してGNOME 
 
 
 
+## 注意事項
+
+- Touch IDの登録を変更すると項目が無効になります。
+- コード署名と公証の関係で`keymaster.app`から実行ファイルだけを取り出すと動かなくなります。
+
+
+
 ## ビルド
 
 ```sh
-xcodebuild DEVELOPMENT_TEAM=your-team-id
+xcodebuild DEVELOPMENT_TEAM=your-team-id MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=1
 ```
 
+SecItem APIを利用するにはコード署名が必要です。Apple DeveloperのTeam IDを指定してください。
+
+```
+build/Release/keymaster.app/Contents/MacOS/keymaster
+```
+
+開発環境ならビルドされたプログラムを直接実行して確認できます。
+
+
+
+## ライセンス
+
+This project is licensed under the GNU General Public License v3.0 (GPL-3.0) — see the [COPYING](COPYING) file for details.
