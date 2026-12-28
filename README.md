@@ -2,22 +2,25 @@
 
 # keymaster
 
-A macOS CLI for accessing biometrically protected Keychain items. By leveraging the SecItem API to access the Data Protection keychain, you can say goodbye to tedious, outdated password prompts. Authenticate with Touch ID for a professional, sleek experience!
+keymaster is a command-line tool for storing secrets in the macOS Keychain and retrieving them via biometric authentication with Touch ID. keymaster stores secrets within its own access group. It cannot access Keychain items stored by other applications.
 
 <img src="touch_id.png" alt="Touch ID" width="50%" />
 
 ## Prior Art
 
-- [security command-line tool](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains#User-interface): A CLI provided by Apple. It primarily focuses on file-based keychains and does not support biometrics.
-- [johnthethird/keymaster](https://github.com/johnthethird/keymaster): A CLI that accesses file-based keychains after authenticating with Touch ID.
+- [security command-line tool](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains#User-interface): A CLI provided by Apple. Keychain-related functionality primarily targets the File-based Keychain.
+- [johnthethird/keymaster](https://github.com/johnthethird/keymaster): A CLI that accesses the File-based Keychain after authenticating with Touch ID.
 
-To access Keychain items, both CLIs require you to enter a password or set "always allow".
+In the File-based Keychain, depending on the access control list settings, you may be prompted to enter a password or select "Always Allow."
+
+This project uses the Data Protection Keychain and configures access controls to require biometric authentication for the Keychain items themselves.
 
 ## Installation
 
-Unversal 2 (arm64, x86_64), which runs on macOS 26 or later, is distributed at [Releases](https://github.com/numerimaid/keymaster/releases). Copy `keymaster.app` from the ZIP file to a suitable location.
+Universal 2 (arm64, x86_64) for macOS 26 and later is distributed at [Releases](https://github.com/numerimaid/keymaster/releases). Copy `keymaster.app` from the ZIP file to a suitable location.
 
 ```sh
+mkdir -p ~/Applications
 cp -a keymaster.app ~/Applications
 ~/Applications/keymaster.app/Contents/MacOS/keymaster help
 ```
@@ -25,26 +28,27 @@ cp -a keymaster.app ~/Applications
 Creating a symbolic link in a directory in your path makes it easier to use. For example, if `$HOME/.local/bin` is included in `$PATH`:
 
 ```sh
-ln -f -s ~/Applications/keymaster.app/Contents/MacOS/keymaster ~/.local/bin/keymaster
+mkdir -p ~/.local/bin
+ln -s ~/Applications/keymaster.app/Contents/MacOS/keymaster ~/.local/bin/keymaster
 ```
 
 ## Usage
 
-### Creating an Entry
+### Creating Items
 
 ```sh
 keymaster add your-account your-service
 ```
 
-You will be prompted to enter the secret information. The maximum length of the secret information is 1024 bytes.
+You will be prompted to enter secret information. The maximum length of secret information is 1024 bytes.
 
-### Deleting an Entry
+### Deleting Items
 
 ```
 keymaster del your-account your-service
 ```
 
-### Retrieving an Entry
+### Retrieving Items
 
 ```sh
 keymaster get your-account your-service
@@ -64,33 +68,40 @@ usage:
   keymaster help|version
 ```
 
-### Displaying the Version
+### Displaying Version
 
 ```sh
 keymaster version
 ```
 
-### Example
+### Example Usage
 
 ```sh
 keymaster get ubuntu ubuntu-secret | ssh -T ubuntu 'gnome-keyring-daemon --unlock'
 ```
 
-This sends the secret information retrieved from the Keychain to an Ubuntu server to unlock GNOME Keyring.
+This example demonstrates passing secret information retrieved from the keychain via SSH to `gnome-keyring-daemon --unlock` on an Ubuntu server.
 
-## Notes
+## Important Notes
 
-- Changing the Touch ID registration will invalidate Keychain entries.
-- Do not extract only the executable from `keymaster.app`.
-    - It will not launch due to code signing and notarization requirements.
+- **Adding or removing fingerprints registered with Touch ID will make it impossible to retrieve stored secret information. Please back up important secret information separately.**
+- Do not extract only the executable file from `keymaster.app`.
+- Do not extract only the executable file from `keymaster.app`. Accessing the Data Protection Keychain requires a Provisioning Profile included in the application bundle. Symbolic links to the executable file may be used.
 
 ## Build
 
 ```sh
-xcodebuild DEVELOPMENT_TEAM=your-team-id MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=1
+xcodebuild \
+  -allowProvisioningUpdates \
+  DEVELOPMENT_TEAM=YOUR_TEAM_ID \
+  PRODUCT_BUNDLE_IDENTIFIER=com.example.keymaster \
+  MARKETING_VERSION=1.0.0 \
+  CURRENT_PROJECT_VERSION=1
 ```
 
-Code signing is required to use the SecItem API. Specify your Apple Developer Team ID.
+Set up an Apple Developer Account in Xcode and specify your Team ID and a unique Bundle Identifier. Since this program uses the Data Protection Keychain, proper code signing and a Provisioning Profile are required.
+
+Note that if the keychain access groups differ between your custom build and the distribution version, stored secret information cannot be shared.
 
 ```
 build/Release/keymaster.app/Contents/MacOS/keymaster
@@ -100,4 +111,6 @@ In a development environment, you can run the built program directly.
 
 ## License
 
-This project is licensed under the GNU General Public License v3.0 (GPL-3.0). For details, see [COPYING](COPYING).
+Copyright (C) 2026 numerimaid.com
+
+This software is licensed under the GNU General Public License version 3 or later (GPL-3.0-or-later). See [COPYING](COPYING) for details.
