@@ -85,7 +85,6 @@ keymaster get ubuntu ubuntu-secret | ssh -T ubuntu 'gnome-keyring-daemon --unloc
 ## 注意事項
 
 - **Touch ID に登録した指紋を追加・削除すると、保存済みの秘密情報を取得できなくなります。重要な秘密情報は別途バックアップしてください。**
-- `keymaster.app`から実行ファイルだけを取り出さないでください。
 - `keymaster.app` から実行ファイルだけを取り出さないでください。Data Protection Keychainへのアクセスには、アプリケーションバンドルに含まれるProvisioning Profileが必要です。実行ファイルへのシンボリックリンクは使用できます。
 
 ## ビルド

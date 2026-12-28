@@ -2,7 +2,9 @@
 
 # keymaster
 
-keymaster is a command-line tool for storing secrets in the macOS Keychain and retrieving them via biometric authentication with Touch ID. keymaster stores secrets within its own access group. It cannot access Keychain items stored by other applications.
+keymaster is a command-line tool for storing secret information in the macOS Keychain and retrieving it via biometric authentication with Touch ID. keymaster stores secret information within its own access group. It cannot access Keychain items stored by other applications.
+
+Say goodbye to tedious, outdated password entry prompts and authenticate with Touch ID—professional and sleek!
 
 <img src="touch_id.png" alt="Touch ID" width="50%" />
 
@@ -13,11 +15,11 @@ keymaster is a command-line tool for storing secrets in the macOS Keychain and r
 
 In the File-based Keychain, depending on the access control list settings, you may be prompted to enter a password or select "Always Allow."
 
-This project uses the Data Protection Keychain and configures access controls to require biometric authentication for the Keychain items themselves.
+This project uses the Data Protection Keychain and configures access controls to require biometric authentication for the keychain items themselves.
 
 ## Installation
 
-Universal 2 (arm64, x86_64) for macOS 26 and later is distributed at [Releases](https://github.com/numerimaid/keymaster/releases). Copy `keymaster.app` from the ZIP file to a suitable location.
+Universal 2 (arm64, x86_64) for macOS 26 and later is available in [Releases](https://github.com/numerimaid/keymaster/releases). Copy `keymaster.app` from the ZIP file to a suitable location.
 
 ```sh
 mkdir -p ~/Applications
@@ -34,21 +36,21 @@ ln -s ~/Applications/keymaster.app/Contents/MacOS/keymaster ~/.local/bin/keymast
 
 ## Usage
 
-### Creating Items
+### Creating an Item
 
 ```sh
 keymaster add your-account your-service
 ```
 
-You will be prompted to enter secret information. The maximum length of secret information is 1024 bytes.
+You will be prompted to enter the secret information. The maximum length of the secret information is 1024 bytes.
 
-### Deleting Items
+### Deleting an Item
 
 ```
 keymaster del your-account your-service
 ```
 
-### Retrieving Items
+### Retrieving an Item
 
 ```sh
 keymaster get your-account your-service
@@ -68,7 +70,7 @@ usage:
   keymaster help|version
 ```
 
-### Displaying Version
+### Displaying the Version
 
 ```sh
 keymaster version
@@ -80,13 +82,12 @@ keymaster version
 keymaster get ubuntu ubuntu-secret | ssh -T ubuntu 'gnome-keyring-daemon --unlock'
 ```
 
-This example demonstrates passing secret information retrieved from the keychain via SSH to `gnome-keyring-daemon --unlock` on an Ubuntu server.
+This example demonstrates how to pass secret information retrieved from the keychain to `gnome-keyring-daemon --unlock` on an Ubuntu server via SSH.
 
-## Important Notes
+## Notes
 
-- **Adding or removing fingerprints registered with Touch ID will make it impossible to retrieve stored secret information. Please back up important secret information separately.**
-- Do not extract only the executable file from `keymaster.app`.
-- Do not extract only the executable file from `keymaster.app`. Accessing the Data Protection Keychain requires a Provisioning Profile included in the application bundle. Symbolic links to the executable file may be used.
+- **Adding or removing fingerprints registered with Touch ID will make it impossible to retrieve stored secret information. Back up important secret information separately.**
+- Do not extract only the executable from `keymaster.app`. Accessing the Data Protection Keychain requires a Provisioning Profile included in the application bundle. Symbolic links to the executable may be used.
 
 ## Build
 
