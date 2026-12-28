@@ -10,13 +10,14 @@ root=$(cd "$(dirname "$0")" && pwd)
 dir=$root/build/$version
 
 name=keymaster-$version-macos26+-universal
-mkdir -p "$dir/$name"
+rm -f -r "$dir/$name"
+mkdir "$dir/$name"
 cp -a \
    "$dir/export/keymaster.app" \
    "$root/COPYING" \
    "$root"/*.md \
    "$root"/*.png \
    "$dir/$name"
-ditto -c -k --keepParent \
+ditto -c -k --keepParent --norsrc \
   "$dir/$name" \
   "$dir/$name.zip"
