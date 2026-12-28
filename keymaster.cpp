@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 numerimaid.com
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #define __STDC_WANT_LIB_EXT1__ 1
 
 #include <CoreFoundation/CoreFoundation.h>

@@ -1,5 +1,8 @@
 #! /bin/sh -e
 
+# SPDX-FileCopyrightText: 2026 numerimaid.com
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 root=$(cd "$(dirname "$0")" && pwd)
 
 . "$root/config-version.sh"
