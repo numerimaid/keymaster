@@ -15,7 +15,7 @@
 
 ## インストール
 
-macOS 26以降用のUnversal 2 (x86_64 / arm64) を配布しています。 アプリを適当な場所にコピーして、実行ファイルを実行してください。
+[Releases](https://github.com/numerimaid/keymaster/releases)でmacOS 26以降用のUnversal 2 (x86_64 / arm64) を配布しています。ZIPファイル内の`keymaster.app`を適当な場所にコピーして、実行ファイルを実行してください。
 
 ```sh
 cp -a keymaster.app ~/Applications
