@@ -116,7 +116,7 @@ int tty_fd = -1;
 struct termios term_saver = {};
 
 extern "C" void die_handler(int) {
-  // memset_sは非同期シグナル安全ではないので自前でクリアする。
+  // memset_sは非同期シグナル安全ではないので自前で消去する。
   volatile UInt8* p = secret_buffer.data();
   for (std::size_t i = 0; i < secret_buffer.size(); ++i) {
     p[i] = 0;
