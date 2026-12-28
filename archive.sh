@@ -42,5 +42,5 @@ xcrun notarytool submit \
 
 xcrun stapler staple "$app"
 
-build=$(("$build" + 1))
+build=$((build + 1))
 echo "export build=$build" >"$root/config-build.sh"
